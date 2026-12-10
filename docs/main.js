@@ -389,6 +389,7 @@ function renderHome() {
   const pilotNames = STALLS.slice(0, 3).map((s) => s.name).join(" / ");
 
   view.innerHTML =
+    '<a class="week-entry" href="#weekly"><span><strong>本周餐单</strong><small>选好在校日，安排一周三餐</small></span><b aria-hidden="true">↗</b></a>' +
     '<p class="pilot-note">试运营范围：' + esc(pilotNames) + "</p>" +
     '<div class="week" role="list" aria-label="本周日期">' +
       week.map((d) =>
@@ -1138,6 +1139,7 @@ function route() {
   }
 
   adminFormDraft = null;
+  if (hash === "weekly") { setTab("home"); showTop(false); return Weekly.open(); }
   if (hash === "stats") return renderStats();
   if (hash === "ai") return renderAi();
   if (hash === "settings") return renderSettings();
