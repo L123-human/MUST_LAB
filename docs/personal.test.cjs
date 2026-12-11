@@ -65,16 +65,16 @@ async function app() {
   const session = new Map();
   const elements = new Map();
   const element = (id) => {
-    if (!elements.has(id)) elements.set(id, { textContent: '', innerHTML: '', style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} }, setAttribute() {}, removeAttribute() {} });
+    if (!elements.has(id)) elements.set(id, { querySelectorAll: () => [], textContent: '', innerHTML: '', style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} }, setAttribute() {}, removeAttribute() {} });
     return elements.get(id);
   };
-  const context = vm.createContext({ console, setTimeout: () => 0, clearTimeout() {},
+  const context = vm.createContext({ mealLoading: { start() {}, finish() {} }, console, setTimeout: () => 0, clearTimeout() {},
     location: { hash: '' }, window: { addEventListener() {} },
     document: { querySelector: element, querySelectorAll: () => [], documentElement: { dataset: {} }, body: { addEventListener() {} } },
     localStorage: { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, v) },
     sessionStorage: { getItem: (k) => session.get(k) ?? null, setItem: (k, v) => session.set(k, v), removeItem: (k) => session.delete(k) }
   });
-  for (const file of ['menu.js', 'personal.js', 'personal-api.js', 'recommendation.js', 'main.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, file), 'utf8'), context);
+  for (const file of ['menu.js', 'personal.js', 'personal-api.js', 'recommendation.js', 'single-meal.js', 'main.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, file), 'utf8'), context);
   context.fixtureMenu = await vm.runInContext('MenuApi.read()', context);
   vm.runInContext('MenuApi.read = async () => JSON.parse(JSON.stringify(fixtureMenu))', context);
   await vm.runInContext('route()', context);
@@ -293,7 +293,7 @@ test('menu refresh updates favorite prices and ranking; writes check current men
   await a.act('await setDemo(true); await changePersonal("favorite", 13); await changePersonal("mark", 13, "like"); prefs.budget = "20"');
   assert.equal(a.run('visibleDishes()[0].id'), 13);
   await a.act('fixtureMenu.dishes[12].price = 30; await route(); renderFavorites()');
-  assert.match(a.element('#view').innerHTML, /¥30\.00/);
+  assert.match(a.element('#view').innerHTML, /MOP 30\.00/);
   assert.match(a.element('#view').innerHTML, /演示菜单/);
   assert.equal(a.run('visibleDishes().some(d => d.id === 13)'), false);
   assert.equal(a.run('personal.feedback[13].mark'), 'like');

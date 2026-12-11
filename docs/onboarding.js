@@ -80,10 +80,4 @@
   });
   dialog.addEventListener('cancel', e => { e.preventDefault(); finish(false); });
   document.addEventListener('click', e => { if (e.target.closest('[data-open-onboarding]')) open(); });
-  (() => {
-  try {
-    // 已有保存记录（包括主动保存的空偏好）也不重复询问。
-    if (!localStorage.getItem(DONE) && localStorage.getItem(LS.prefs) === null) open();
-  } catch (_) { /* 存储不可用时，仍可通过设置页主动打开。 */ }
-  })();
 })();
