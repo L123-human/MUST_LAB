@@ -41,14 +41,10 @@
       </a>
       <a href="#stats" data-tab="stats" class="tab-item">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19V10M12 19V5M19 19v-7"/></svg>
-        <span>统计</span>
+        <span>营养记录</span>
       </a>
-      <a href="#ai" data-tab="ai" class="tab-item tab-ai">
-        <span class="tab-fab" aria-hidden="true">
-          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-        </span>
-        <span>AI录入</span>
-      </a>
+      <a href="#menu" data-tab="menu" class="tab-item"><span>菜单</span></a>
+      <a href="#favorites" data-tab="favorites" class="tab-item"><span>收藏</span></a>
       <a href="#settings" data-tab="settings" class="tab-item">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M18 6l-1.6 1.6M7.6 16.4 6 18"/></svg>
         <span>设置</span>
@@ -57,11 +53,89 @@
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div class="salmon-splash" role="status" aria-label="正在加载" hidden>
+    <video muted playsinline aria-hidden="true"></video>
+    <span hidden>正在加载…</span>
+  </div>
+  <div class="load-warning" hidden>
+    <span role="status">部分内容未能加载。</span>
+    <button type="button" class="btn btn-soft">重新加载</button>
+  </div>
+  <script>
+    const mealLoading = (() => {
+      const splash = document.querySelector(".salmon-splash");
+      const warning = document.querySelector(".load-warning");
+      const video = splash.querySelector("video");
+      const label = splash.querySelector("span");
+      const app = document.querySelector(".app");
+      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let intro = performance.getEntriesByType("navigation")[0]?.type === "reload" && !reduced;
+      let slow = false;
+      let version = 0;
+      let delay, deadline;
+      function display() {
+        const visible = intro || slow;
+        if (visible === !splash.hidden) return;
+        splash.hidden = !visible;
+        app.inert = visible;
+        if (!visible) { video.pause(); return; }
+        label.hidden = !reduced;
+        video.hidden = reduced;
+        if (reduced) return;
+        if (!video.hasAttribute("src")) video.src = "assets/salmon-intro.mp4";
+        video.currentTime = 0;
+        video.loop = !intro;
+        video.play().catch(() => { if (!splash.hidden && video.paused) fallback(); });
+      }
+      function fallback() {
+        intro = false;
+        video.hidden = true;
+        label.hidden = false;
+        display();
+      }
+      function endIntro() {
+        if (!intro) return;
+        intro = false;
+        display();
+        if (slow && !video.hidden) {
+          video.loop = true;
+          video.play().catch(fallback);
+        }
+      }
+      function start() {
+        const id = ++version;
+        clearTimeout(delay);
+        clearTimeout(deadline);
+        slow = false;
+        warning.hidden = true;
+        display();
+        delay = setTimeout(() => { slow = true; display(); }, 800);
+        deadline = setTimeout(() => finish(id, true), 10000);
+        return id;
+      }
+      function finish(id, failed = false) {
+        if (id !== version) return;
+        clearTimeout(delay);
+        clearTimeout(deadline);
+        slow = false;
+        warning.hidden = !failed;
+        display();
+      }
+      warning.querySelector("button").onclick = () => location.reload();
+      video.addEventListener("ended", endIntro);
+      video.addEventListener("error", fallback);
+      if (intro) setTimeout(endIntro, 6500);
+      const startup = start();
+      window.addEventListener("load", () => finish(startup), { once: true });
+      return { start, finish };
+    })();
+  </script>
   <script src="menu.js"></script>
   <script src="personal.js"></script>
   <script src="personal-api.js"></script>
   <script src="recommendation.js"></script>
   <script src="weekly.js"></script>
+  <script src="single-meal.js"></script>
   <script src="main.js"></script>
   <script src="onboarding.js"></script>
 </body>
