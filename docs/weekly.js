@@ -120,7 +120,7 @@ const Weekly = (() => {
     return complete && served.includes(period);
   }
   function options(period, rules = conditions()) {
-    return DISHES.filter(d => d.available === true && ingredientsComplete(d) &&
+    return DISHES.filter(d => servesDish(d) && d.available === true && ingredientsComplete(d) &&
       isMealForPeriod(d, period) &&
       !dishHasExcluded(d, rules.excluded) && Number.isFinite(d.price) &&
       (rules.budget == null || d.price <= rules.budget) &&
