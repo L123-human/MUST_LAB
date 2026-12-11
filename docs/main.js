@@ -42,7 +42,7 @@ function esc(s) {
 let goal = load(LS.goal, 2000);
 let prefs = load(LS.prefs, { tastes: [], excluded: [], budget: "" });
 let logs = load(LS.logs, []);
-let ui = { kw: "", taste: "", selectedTastes: [], meal: "lunch", factor: 1, aiText: "", aiHits: null, aiMode: "food", adminFilterStall: "", formTastes: [], feedbackDrafts: {}, day: "" };
+let ui = { kw: "", taste: "", selectedTastes: [], meal: "lunch", factor: 1, aiText: "", aiHits: null, aiMode: "food", adminFilterStall: "", adminStatus: "all", formTastes: [], feedbackDrafts: {}, day: "" };
 
 const REPORT_STATUS_LABEL = {
   pending: "Pending",
@@ -180,18 +180,21 @@ function renderAdminGate() {
     "</div>";
 }
 
-function adminNav(active) {
-  return '<div class="admin-tabs">' +
-    '<a class="chip' + (active === "menu" ? " on" : "") + '" href="#admin">菜品维护</a>' +
-    '<a class="chip' + (active === "reports" ? " on" : "") + '" href="#admin/reports">错误报告</a>' +
-  "</div>";
+function adminHeader(active) {
+  return '<header class="admin-heading"><div><h1 class="h1">菜单管理</h1>' +
+    '<p class="desc">' + esc(roleLabel()) + '</p></div>' +
+    '<div class="admin-links"><button id="switchRole" type="button">切换角色</button>' +
+    '<a href="#settings">返回设置</a></div></header>' +
+    '<nav class="admin-tabs" aria-label="菜单管理栏目">' +
+    '<a href="#admin"' + (active === "menu" ? ' aria-current="page"' : '') + '>菜品维护</a>' +
+    '<a href="#admin/reports"' + (active === "reports" ? ' aria-current="page"' : '') + '>错误报告</a></nav>';
 }
 
 function adminListFilter(list) {
-  return list.filter((d) => {
-    if (ui.adminFilterStall !== "" && String(d.stall) !== String(ui.adminFilterStall)) return false;
-    if (ui.adminOnlyOff && d.available !== false) return false;
-    return true;
+  return list.filter((dish) => {
+    if (!canEditStall(dish.stall)) return false;
+    if (role.type === "admin" && ui.adminFilterStall !== "" && String(dish.stall) !== ui.adminFilterStall) return false;
+    return ui.adminStatus === "all" || Boolean(dish.available) === (ui.adminStatus === "on");
   });
 }
 
@@ -202,25 +205,21 @@ function renderAdminList() {
   ui.adminTab = "menu";
   const list = adminListFilter(sortDishes(dishes.slice()));
   view.innerHTML =
-    '<h1 class="h1">菜单管理</h1>' +
-    '<p class="desc">' + esc(roleLabel()) + '</p>' +
-    adminNav("menu") +
-    '<div class="admin-toolbar">' +
-      '<button class="btn" id="adminNew" type="button">新增菜品</button>' +
-      '<button class="btn btn-ghost" id="switchRole" type="button">切换角色</button>' +
-      '<a class="btn btn-ghost" href="#settings">返回设置</a>' +
-    "</div>" +
-    '<div class="chips" role="list" aria-label="摊位筛选">' +
+    adminHeader("menu") +
+    '<div class="admin-list-heading"><h2>菜品列表</h2>' +
+    '<button class="btn" id="adminNew" type="button">＋ 新增菜品</button></div>' +
+    (role.type === "admin" ? '<div class="chips" role="group" aria-label="摊位筛选">' +
       '<button class="chip' + (ui.adminFilterStall === "" ? " on" : "") + '" type="button" data-admin-stall="">全部摊位</button>' +
       STALLS.map((s, i) =>
         '<button class="chip' + (String(ui.adminFilterStall) === String(i) ? " on" : "") +
           '" type="button" data-admin-stall="' + i + '">' + esc(s.name) + "</button>"
       ).join("") +
-    "</div>" +
-    '<div class="chips" style="padding-top:0">' +
-      '<button class="chip' + (ui.adminOnlyOff ? " on" : "") + '" type="button" id="toggleOnlyOff">' +
-        (ui.adminOnlyOff ? "仅看下架 · 开" : "仅看下架") +
-      "</button>" +
+    "</div>" : "") +
+    '<div class="chips" role="group" aria-label="在售状态">' +
+      [["all", "全部"], ["on", "在售"], ["off", "已下架"]].map(([value, label]) =>
+        '<button class="chip' + (ui.adminStatus === value ? ' on' : '') + '" type="button" data-admin-status="' +
+        value + '" aria-pressed="' + (ui.adminStatus === value) + '">' + label + '</button>'
+      ).join("") +
     "</div>" +
     '<div class="admin-list">' +
       (list.length ? list.map((d) => {
@@ -552,9 +551,8 @@ function renderAdminReports() {
   ui.adminTab = "reports";
   const sorted = reports.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   view.innerHTML =
-    '<h1 class="h1">错误报告</h1>' +
-    '<p class="desc">' + esc(roleLabel()) + " · 上报不会直接改菜单</p>" +
-    adminNav("reports") +
+    adminHeader("reports") +
+    '<p class="desc">上报不会直接改菜单</p>' +
     (sorted.length ? sorted.map((r) => {
       const d = dishById(r.dishId);
       const name = d ? d.name : ("菜品#" + r.dishId);
@@ -1286,6 +1284,8 @@ document.body.addEventListener("click", async (e) => {
     else if (type === "stallOwner") role = { type: "stallOwner", stall: Number(roleBtn.dataset.rolestall || 0) };
     else role = { type: "user", stall: 0 };
     ui.forceRolePick = false;
+    ui.adminFilterStall = "";
+    ui.adminStatus = "all";
     persistRole();
     toast("已切换为" + roleLabel());
     if ((location.hash || "").slice(1).startsWith("admin")) {
@@ -1360,8 +1360,9 @@ document.body.addEventListener("click", async (e) => {
     renderAdminGate();
     return;
   }
-  if (e.target.id === "toggleOnlyOff") {
-    ui.adminOnlyOff = !ui.adminOnlyOff;
+  const statusFilter = e.target.closest("[data-admin-status]");
+  if (statusFilter) {
+    ui.adminStatus = statusFilter.dataset.adminStatus;
     renderAdminList();
     return;
   }
