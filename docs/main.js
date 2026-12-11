@@ -42,7 +42,7 @@ function esc(s) {
 let goal = load(LS.goal, 2000);
 let prefs = load(LS.prefs, { tastes: [], excluded: [], budget: "" });
 let logs = load(LS.logs, []);
-let ui = { kw: "", taste: "", selectedTastes: [], meal: "lunch", factor: 1, aiText: "", aiHits: null, aiMode: "food", adminFilterStall: "", formTastes: [], feedbackDrafts: {}, day: "" };
+let ui = { kw: "", taste: "", selectedTastes: [], meal: "lunch", factor: 1, aiText: "", aiHits: null, aiMode: "food", adminFilterStall: "", adminStatus: "all", formTastes: [], feedbackDrafts: {}, day: "" };
 
 const REPORT_STATUS_LABEL = {
   pending: "Pending",
@@ -82,8 +82,21 @@ function roleLabel() {
   return "同学（已登录）";
 }
 
+function activeStall(index) {
+  const stall = STALLS[index];
+  return Boolean(stall && stall.active !== false);
+}
+
+function servesDish(dish) {
+  return activeStall(dish.stall);
+}
+
+function activeStalls() {
+  return STALLS.map((stall, index) => ({ stall, index })).filter(item => activeStall(item.index));
+}
+
 function isStaff() {
-  return role.type === "admin" || role.type === "stallOwner";
+  return role.type === "admin" || (role.type === "stallOwner" && activeStall(role.stall));
 }
 
 function needsAdminRolePick() {
@@ -95,6 +108,7 @@ function isLoggedIn() {
 }
 
 function canEditStall(stallIdx) {
+  if (!activeStall(stallIdx)) return false;
   if (role.type === "admin") return true;
   if (role.type === "stallOwner") return Number(stallIdx) === Number(role.stall);
   return false;
@@ -157,7 +171,7 @@ function sortDishes(list) {
 function dishImgSrc(d) {
   if (d.img) return d.img;
   const stall = STALLS[d.stall];
-  return stall && stall.img ? stall.img : "";
+  return stall && stall.img ? stall.img : "meal.png";
 }
 
 function renderAdminGate() {
@@ -172,7 +186,7 @@ function renderAdminGate() {
       '<button class="btn btn-block" type="button" data-role="admin">管理员</button>' +
       '<p class="meta" style="margin:14px 0 8px">商家 · 选择所属摊位</p>' +
       '<div class="chips">' +
-        STALLS.map((s, i) =>
+        activeStalls().map(({ stall: s, index: i }) =>
           '<button class="chip" type="button" data-role="stallOwner" data-rolestall="' + i + '">' + esc(s.name) + "</button>"
         ).join("") +
       "</div>" +
@@ -180,18 +194,65 @@ function renderAdminGate() {
     "</div>";
 }
 
-function adminNav(active) {
-  return '<div class="admin-tabs">' +
-    '<a class="chip' + (active === "menu" ? " on" : "") + '" href="#admin">菜品维护</a>' +
-    '<a class="chip' + (active === "reports" ? " on" : "") + '" href="#admin/reports">错误报告</a>' +
-  "</div>";
+function adminHeader(active) {
+  return '<header class="admin-heading"><div><h1 class="h1">菜单管理</h1>' +
+    '<p class="desc">' + esc(roleLabel()) + '</p></div>' +
+    '<div class="admin-links"><button id="switchRole" type="button">切换角色</button>' +
+    '<a href="#settings">返回设置</a></div></header>' +
+    '<nav class="admin-tabs" aria-label="菜单管理栏目">' +
+    '<a href="#admin"' + (active === "menu" ? ' aria-current="page"' : '') + '>菜品维护</a>' +
+    (role.type === "admin" ? '<a href="#admin/stalls"' + (active === "stalls" ? ' aria-current="page"' : '') + '>摊位管理</a>' : '') +
+    '<a href="#admin/reports"' + (active === "reports" ? ' aria-current="page"' : '') + '>错误报告</a></nav>';
 }
 
+function renderStallManager() {
+  if (role.type !== "admin" || needsAdminRolePick()) return renderAdminList();
+  setTab("settings");
+  showTop(true);
+  view.innerHTML = adminHeader("stalls") +
+    '<form id="stall-create" class="panel admin-form"><div class="field"><label for="stallName">新摊位名称</label>' +
+    '<input id="stallName" required maxlength="40" placeholder="例如：点心工坊"></div>' +
+    '<button class="btn" type="submit">新增摊位</button></form>' +
+    '<h2>摊位列表</h2><div class="admin-list">' +
+    STALLS.map((stall, index) => {
+      const active = activeStall(index);
+      const count = dishes.filter(dish => Number(dish.stall) === index).length;
+      return '<div class="admin-row"><strong>' + esc(stall.name) + '</strong>' +
+        '<div class="meta">' + (active ? "营业中" : "已停用") + ' · ' + count + ' 道菜品</div>' +
+        '<button class="btn btn-ghost" type="button" data-stall-active="' + index + '">' +
+        (active ? "停用" : "恢复营业") + '</button></div>';
+    }).join("") + '</div>';
+}
+
+function storeStalls(next) {
+  try {
+    save("canteen_stalls", next);
+  } catch {
+    toast("摊位保存失败，请检查浏览器存储后重试");
+    return false;
+  }
+  STALLS.splice(0, STALLS.length, ...next);
+  ui.mealRan = false;
+  ui.adminFilterStall = "";
+  renderStallManager();
+  return true;
+}
+
+document.body.addEventListener("submit", event => {
+  if (event.target.id !== "stall-create") return;
+  event.preventDefault();
+  if (role.type !== "admin" || needsAdminRolePick()) return;
+  const name = $("#stallName").value.trim();
+  if (!name) return toast("请输入摊位名称");
+  if (STALLS.some(stall => stall.name === name)) return toast("已有同名摊位，请检查下方列表");
+  if (storeStalls([...STALLS, {name, img: "", active: true}])) toast("已新增摊位");
+});
+
 function adminListFilter(list) {
-  return list.filter((d) => {
-    if (ui.adminFilterStall !== "" && String(d.stall) !== String(ui.adminFilterStall)) return false;
-    if (ui.adminOnlyOff && d.available !== false) return false;
-    return true;
+  return list.filter((dish) => {
+    if (!canEditStall(dish.stall)) return false;
+    if (role.type === "admin" && ui.adminFilterStall !== "" && String(dish.stall) !== ui.adminFilterStall) return false;
+    return ui.adminStatus === "all" || Boolean(dish.available) === (ui.adminStatus === "on");
   });
 }
 
@@ -202,25 +263,21 @@ function renderAdminList() {
   ui.adminTab = "menu";
   const list = adminListFilter(sortDishes(dishes.slice()));
   view.innerHTML =
-    '<h1 class="h1">菜单管理</h1>' +
-    '<p class="desc">' + esc(roleLabel()) + '</p>' +
-    adminNav("menu") +
-    '<div class="admin-toolbar">' +
-      '<button class="btn" id="adminNew" type="button">新增菜品</button>' +
-      '<button class="btn btn-ghost" id="switchRole" type="button">切换角色</button>' +
-      '<a class="btn btn-ghost" href="#settings">返回设置</a>' +
-    "</div>" +
-    '<div class="chips" role="list" aria-label="摊位筛选">' +
+    adminHeader("menu") +
+    '<div class="admin-list-heading"><h2>菜品列表</h2>' +
+    '<button class="btn" id="adminNew" type="button">＋ 新增菜品</button></div>' +
+    (role.type === "admin" ? '<div class="chips" role="group" aria-label="摊位筛选">' +
       '<button class="chip' + (ui.adminFilterStall === "" ? " on" : "") + '" type="button" data-admin-stall="">全部摊位</button>' +
-      STALLS.map((s, i) =>
+      activeStalls().map(({ stall: s, index: i }) =>
         '<button class="chip' + (String(ui.adminFilterStall) === String(i) ? " on" : "") +
           '" type="button" data-admin-stall="' + i + '">' + esc(s.name) + "</button>"
       ).join("") +
-    "</div>" +
-    '<div class="chips" style="padding-top:0">' +
-      '<button class="chip' + (ui.adminOnlyOff ? " on" : "") + '" type="button" id="toggleOnlyOff">' +
-        (ui.adminOnlyOff ? "仅看下架 · 开" : "仅看下架") +
-      "</button>" +
+    "</div>" : "") +
+    '<div class="chips" role="group" aria-label="在售状态">' +
+      [["all", "全部"], ["on", "在售"], ["off", "已下架"]].map(([value, label]) =>
+        '<button class="chip' + (ui.adminStatus === value ? ' on' : '') + '" type="button" data-admin-status="' +
+        value + '" aria-pressed="' + (ui.adminStatus === value) + '">' + label + '</button>'
+      ).join("") +
     "</div>" +
     '<div class="admin-list">' +
       (list.length ? list.map((d) => {
@@ -271,11 +328,15 @@ function renderAdminForm(editId) {
   if (needsAdminRolePick()) return renderAdminGate();
   setTab("settings");
   showTop(true);
+  if (!activeStalls().length) {
+    toast("请先新增或恢复一个摊位");
+    return renderStallManager();
+  }
   const isNew = editId == null || editId === "new";
   let draft = adminFormDraft;
   if (!draft) {
     if (isNew) {
-      const stall = role.type === "stallOwner" ? Number(role.stall) : 0;
+      const stall = role.type === "stallOwner" ? Number(role.stall) : activeStalls()[0].index;
       draft = emptyDishDraft(stall);
     } else {
       const found = dishById(editId);
@@ -308,7 +369,7 @@ function renderAdminForm(editId) {
         '<img id="photoPreview" alt="所选菜品照片" ' + (draft.img ? 'src="' + esc(draft.img) + '"' : 'hidden') + '></div>' +
       '<div class="field"><label for="fStall">摊位 *</label>' +
         '<select id="fStall"' + (stallDisabled ? " disabled" : "") + ">" +
-          STALLS.map((s, i) =>
+          activeStalls().map(({ stall: s, index: i }) =>
             '<option value="' + i + '"' + (Number(draft.stall) === i ? " selected" : "") + ">" + esc(s.name) + "</option>"
           ).join("") +
         "</select></div>" +
@@ -552,9 +613,8 @@ function renderAdminReports() {
   ui.adminTab = "reports";
   const sorted = reports.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   view.innerHTML =
-    '<h1 class="h1">错误报告</h1>' +
-    '<p class="desc">' + esc(roleLabel()) + " · 上报不会直接改菜单</p>" +
-    adminNav("reports") +
+    adminHeader("reports") +
+    '<p class="desc">上报不会直接改菜单</p>' +
     (sorted.length ? sorted.map((r) => {
       const d = dishById(r.dishId);
       const name = d ? d.name : ("菜品#" + r.dishId);
@@ -817,7 +877,7 @@ function renderFavorites() {
 /* ---------- 推荐逻辑 ---------- */
 function visibleDishes(limit = 5) {
   const kw = ui.kw.trim();
-  const dishes = DISHES.filter(d =>
+  const dishes = DISHES.filter(d => servesDish(d) &&
     (!kw || d.name.includes(kw) || STALLS[d.stall].name.includes(kw)) &&
     (!ui.taste || d.tastes.includes(ui.taste)));
   const tastes = ui.selectedTastes.length ? ui.selectedTastes : prefs.tastes;
@@ -840,7 +900,7 @@ function menuNotice() {
 }
 
 function dishStatus(d) {
-  return (d.available === true ? "可售" : d.available === false ? "暂不可售" : "可售状态待确认") +
+  return (!servesDish(d) ? "摊位已停用" : d.available === true ? "可售" : d.available === false ? "暂不可售" : "可售状态待确认") +
     " · " + (d.verified === true ? "食材已核验" : "食材待核验");
 }
 
@@ -888,7 +948,7 @@ function weekSeries() {
 function renderHome(menu = false) {
   if (menu) return renderMenu();
   setTab("home"); showTop(true);
-  const recommended = getRecommendation(DISHES, { maxBudget: prefs.budget, excludeIngredients: prefs.excluded, preferredTastes: prefs.tastes }, personal).list;
+  const recommended = getRecommendation(DISHES.filter(servesDish), { maxBudget: prefs.budget, excludeIngredients: prefs.excluded, preferredTastes: prefs.tastes }, personal).list;
   view.innerHTML = '<section class="single-card"><h1>今天想吃什么？</h1><form id="single-form">'+
     '<label for="mealQuery">预算、口味或忌口</label><textarea id="mealQuery" placeholder="15 澳门元以内，低脂，不要香菜">'+esc(ui.mealQuery || "")+'</textarea>'+
     '<button class="btn">帮我配一餐</button><small>规则配餐 · 演示菜单</small></form></section>'+
@@ -985,7 +1045,7 @@ function renderDetail(id) {
   const maxF = Math.round(d.fat * 2) || 1;
 
   const verifyText = d.verifiedAt ? d.verifiedAt : "未核验";
-  const availText = d.available ? "在售" : "暂不可售";
+  const availText = !servesDish(d) ? "摊位已停用" : d.available ? "在售" : "暂不可售";
 
   view.innerHTML =
     '<div class="detail-page">' +
@@ -1219,6 +1279,7 @@ async function renderRoute() {
     adminFormDraft = null;
     return renderAdminList();
   }
+  if (hash === "admin/stalls") return renderStallManager();
   if (hash === "admin/reports") {
     adminFormDraft = null;
     return renderAdminReports();
@@ -1286,6 +1347,8 @@ document.body.addEventListener("click", async (e) => {
     else if (type === "stallOwner") role = { type: "stallOwner", stall: Number(roleBtn.dataset.rolestall || 0) };
     else role = { type: "user", stall: 0 };
     ui.forceRolePick = false;
+    ui.adminFilterStall = "";
+    ui.adminStatus = "all";
     persistRole();
     toast("已切换为" + roleLabel());
     if ((location.hash || "").slice(1).startsWith("admin")) {
@@ -1315,6 +1378,16 @@ document.body.addEventListener("click", async (e) => {
     return;
   }
 
+  const stallToggle = e.target.closest("[data-stall-active]");
+  if (stallToggle) {
+    if (role.type !== "admin" || needsAdminRolePick()) return;
+    const index = Number(stallToggle.dataset.stallActive);
+    if (!STALLS[index]) return;
+    const active = activeStall(index);
+    if (active && !window.confirm("停用「" + STALLS[index].name + "」？该摊位的菜品将退出学生菜单和新配餐，恢复营业后重新显示。")) return;
+    storeStalls(STALLS.map((stall, i) => i === index ? {...stall, active: !active} : stall));
+    return;
+  }
   const adminStall = e.target.closest("[data-admin-stall]");
   if (adminStall) {
     ui.adminFilterStall = adminStall.dataset.adminStall;
@@ -1360,8 +1433,9 @@ document.body.addEventListener("click", async (e) => {
     renderAdminGate();
     return;
   }
-  if (e.target.id === "toggleOnlyOff") {
-    ui.adminOnlyOff = !ui.adminOnlyOff;
+  const statusFilter = e.target.closest("[data-admin-status]");
+  if (statusFilter) {
+    ui.adminStatus = statusFilter.dataset.adminStatus;
     renderAdminList();
     return;
   }
@@ -1545,7 +1619,7 @@ document.body.addEventListener("submit", e => {
   if (e.target.id !== "single-form") return;
   e.preventDefault();
   ui.mealQuery = $("#mealQuery").value.trim();
-  const result = recommendMealPlan(dishes,ui.mealQuery,prefs);
+  const result = recommendMealPlan(dishes.filter(servesDish),ui.mealQuery,prefs);
   ui.mealRan=true; ui.mealResult=result; ui.mealError=result.error || "";
   const r=result.parsed;
   ui.recognized=[r.budget!=null && "整餐预算 "+formatMopAmount(r.budget),...r.labels,...r.excluded.map(i=>"避开"+i)].filter(Boolean).join(" · ");
