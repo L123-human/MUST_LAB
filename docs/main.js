@@ -307,6 +307,7 @@ function renderHome(menu = false) {
   const week = weekSeries();
 
   view.innerHTML = menuNotice() +
+  (menu ? '' : '<a class="week-entry" href="#weekly"><span><strong>本周餐单</strong><small>选好在校日，安排一周三餐</small></span><b aria-hidden="true">↗</b></a>') +
     '<div class="week" role="list" aria-label="本周日期">' +
       week.map((d) =>
         '<button class="day-pill' + (((ui.day === "" && d.today) || ui.day === d.key) ? " on" : "") + '" type="button" data-day="' + d.key + '" aria-pressed="' + (((ui.day === "" && d.today) || ui.day === d.key) ? "true" : "false") + '">' +
@@ -583,6 +584,11 @@ async function route() {
     return;
   }
   currentDish = null;
+  if (hash === "weekly") {
+  setTab("home");
+  showTop(false);
+  return Weekly.open();
+}
   if (hash === "favorites") return renderFavorites();
   if (hash === "menu") return renderHome(true);
   if (hash === "stats") return renderStats();
