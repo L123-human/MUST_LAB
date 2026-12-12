@@ -1,0 +1,26 @@
+# 持续集成：每次推送到 main 或开 PR 时，GitHub 自动运行全部测试。
+# 结果显示在 PR 页面：绿色对勾表示全部通过，红叉表示有测试失败，需要先修复再合并。
+name: 测试
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 下载代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 运行单元测试并统计覆盖率
+        run: node --test --experimental-test-coverage docs/*.test.cjs
+
+      - name: 检查共享菜单服务的 Python 语法
+        run: python3 -m py_compile server/shared_menu.py
