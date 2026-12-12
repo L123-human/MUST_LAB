@@ -63,7 +63,7 @@
     if(busy)return;busy=true;
     const next = { ...prefs, tastes: draft.tastes, excluded: draft.excluded };
     try {
-      if (commit) { localStorage.setItem(LS.prefs, JSON.stringify(next)); prefs = next; }
+      if (commit) { localStorage.setItem(Account.key(LS.prefs), JSON.stringify(next)); prefs = next; }
       localStorage.setItem(DONE, 'yes');
     } catch (e) {
       if (commit) { busy=false; dialog.querySelector('#welcome-error').textContent = '无法保存：'+e.message; return; }

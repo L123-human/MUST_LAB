@@ -39,9 +39,14 @@ function esc(s) {
   }[c]));
 }
 
-let goal = load(LS.goal, 2000);
-let prefs = load(LS.prefs, { tastes: [], excluded: [], budget: "" });
-let logs = load(LS.logs, []);
+/* 偏好、热量目标、饮食记录按账号分开存储（REQ-1.1，见 account.js） */
+let goal, prefs, logs;
+function loadUserData() {
+  goal = load(Account.key(LS.goal), 2000);
+  prefs = load(Account.key(LS.prefs), { tastes: [], excluded: [], budget: "" });
+  logs = load(Account.key(LS.logs), []);
+}
+loadUserData();
 let ui = { kw: "", taste: "", selectedTastes: [], meal: "lunch", factor: 1, aiText: "", aiHits: null, aiMode: "food", adminFilterStall: "", adminStatus: "all", formTastes: [], feedbackDrafts: {}, day: "" };
 
 const REPORT_STATUS_LABEL = {
@@ -794,13 +799,51 @@ function setDemo(active) {
     if (active) sessionStorage.setItem(PersonalApi.sessionKey, "yes");
     else sessionStorage.removeItem(PersonalApi.sessionKey);
   } catch (_) { toast("无法开启本地演示，请允许浏览器存储。"); return; }
-  demoActive = active;
+  demoActive = PersonalApi.active();
   personalSession++;
   ui.feedbackDrafts = {};
   if (!active) view.innerHTML = '<p class="desc">已退出本地演示。</p>';
   const pending = route();
   toast(active ? "已进入本地演示；请勿保存敏感信息。" : "已退出演示；本地数据仍保留。");
   return pending;
+}
+
+/* ---------- REQ-1.1 账户 ---------- */
+function updateGreetName() {
+  const el = $(".greet-name");
+  if (el) el.textContent = Account.current() || "同学";
+}
+
+// 登录、注册、退出后：重新读取该账号的数据，作废进行中的个人记录请求。
+function onAccountChange() {
+  loadUserData();
+  demoActive = PersonalApi.active();
+  personalSession++;
+  ui.feedbackDrafts = {};
+  ui.selectedTastes = [];
+  updateGreetName();
+}
+Account.onChange(onAccountChange);
+
+function renderAccount() {
+  setTab("settings");
+  showTop(true);
+  const name = Account.current();
+  if (name) {
+    view.innerHTML = '<h1 class="h1">我的账号</h1><div class="setting-block"><p>当前账号：<strong>' + esc(name) + '</strong></p>' +
+      '<p class="desc">偏好、热量目标、饮食记录、收藏与反馈、本周餐单都保存在这个账号下，其他账号看不到。数据保存在此浏览器，不会跨设备同步。</p>' +
+      '<button class="btn btn-ghost btn-block" type="button" id="logoutBtn">退出登录</button></div>';
+    return;
+  }
+  view.innerHTML = '<h1 class="h1">登录 / 注册</h1>' +
+    '<form id="account-form" class="setting-block" novalidate>' +
+      '<div class="field"><label for="accName">用户名</label><input id="accName" autocomplete="username" maxlength="' + Account.NAME_MAX + '" placeholder="' + Account.NAME_MIN + '–' + Account.NAME_MAX + ' 个字符，中英文、数字或下划线"></div>' +
+      '<div class="field"><label for="accPassword">密码</label><input id="accPassword" type="password" autocomplete="current-password" maxlength="' + Account.PASSWORD_MAX + '" placeholder="至少 ' + Account.PASSWORD_MIN + ' 位"></div>' +
+      '<p id="accError" class="desc" role="alert"></p>' +
+      '<button class="btn btn-block" type="submit" value="login">登录</button>' +
+      '<button class="btn btn-soft btn-block" type="submit" value="register">注册新账号</button>' +
+    '</form>' +
+    '<p class="desc">未登录时为游客模式，偏好保存在此浏览器的公共区域。账号只保存在此浏览器，密码仅保存加盐后的 SHA-256 摘要。</p>';
 }
 
 async function changePersonal(action, id, value) {
@@ -826,7 +869,7 @@ async function changePersonal(action, id, value) {
 }
 
 function personalPanel(d) {
-  if (!demoActive) return '<section class="panel"><h2>收藏与反馈</h2><p class="desc">请登录后使用。账户功能待接入，可先试用本地演示。</p><a class="btn btn-soft" href="#favorites">前往收藏与反馈</a></section>';
+  if (!demoActive) return '<section class="panel"><h2>收藏与反馈</h2><p class="desc">请登录后使用，也可以先在收藏页试用本地演示。</p><a class="btn" href="#account">登录 / 注册</a> <a class="btn btn-soft" href="#favorites">前往收藏与反馈</a></section>';
   if (personalError) return '<div class="panel" role="alert">' + esc(personalError) + '</div>';
   const favorite = personal.favorites.includes(d.id);
   const item = personal.feedback[d.id] || { mark: "", text: "" };
@@ -849,10 +892,12 @@ function renderFavorites() {
   showTop(true);
   let html = '<h1 class="h1">收藏与反馈</h1>' + menuNotice();
   if (!demoActive) {
-    view.innerHTML = html + '<div class="panel"><h2>请登录后使用</h2><p class="desc">账户功能尚未接入。本地演示可试用收藏和反馈，数据仅存于此浏览器，共用设备可见，不会发送给食堂。</p><button class="btn" type="button" id="startPersonalDemo">进入本地演示</button></div>';
+    view.innerHTML = html + '<div class="panel"><h2>请登录后使用</h2><p class="desc">登录后收藏和反馈按账号分开保存。也可以先进入本地演示试用，演示数据存于此浏览器的公共区域，共用设备可见，不会发送给食堂。</p><a class="btn" href="#account">登录 / 注册</a> <button class="btn btn-soft" type="button" id="startPersonalDemo">进入本地演示</button></div>';
     return;
   }
-  html += '<p class="desc">本地演示 · 共用设备可见 · ' + personal.favorites.length + ' / 20 项收藏</p><button class="btn btn-ghost" type="button" id="stopPersonalDemo">退出本地演示</button>';
+  html += PersonalApi.loggedIn()
+    ? '<p class="desc">账号 ' + esc(Account.current()) + ' · ' + personal.favorites.length + ' / 20 项收藏</p>'
+    : '<p class="desc">本地演示 · 共用设备可见 · ' + personal.favorites.length + ' / 20 项收藏</p><button class="btn btn-ghost" type="button" id="stopPersonalDemo">退出本地演示</button>';
   if (personalError) { view.innerHTML = html + '<p role="alert">' + esc(personalError) + '</p>'; return; }
   function recordCard(id, isFavorite) {
     const d = dishById(id);
@@ -1203,7 +1248,11 @@ function renderSettings() {
   setTab("settings");
   showTop(true);
   view.innerHTML =
-    '<h1 class="h1">设置</h1><a class="btn btn-block" href="#admin">进入菜单管理</a><button class="btn btn-soft" type="button" data-open-onboarding>调整我的偏好</button><p class="desc">修改后请点击保存。口味影响排序，忌口和预算过滤菜品；热量目标仅保存在本机。</p>' +
+    '<h1 class="h1">设置</h1>' +
+    '<div class="setting-block"><strong>账号</strong><p class="desc">' +
+      (Account.current() ? '当前账号：' + esc(Account.current()) : '游客模式 · 登录后偏好和记录按账号分开保存') + '</p>' +
+      '<a class="btn btn-soft btn-block" href="#account">' + (Account.current() ? '管理账号' : '登录 / 注册') + '</a></div>' +
+    '<a class="btn btn-block" href="#admin">进入菜单管理</a><button class="btn btn-soft" type="button" data-open-onboarding>调整我的偏好</button><p class="desc">修改后请点击保存。口味影响排序，忌口和预算过滤菜品；热量目标仅保存在本机。</p>' +
     '<div class="setting-block"><div class="field"><label for="goal">每日热量目标（kcal）</label>' +
       '<input id="goal" type="number" min="800" max="4000" value="' + esc(goal) + '"></div>' +
       '<div class="field"><label for="budget">单份预算上限（MOP，可空）</label>' +
@@ -1304,6 +1353,7 @@ async function renderRoute() {
   if (hash === "stats") return renderStats();
   if (hash === "ai") return renderAi();
   if (hash === "settings") return renderSettings();
+  if (hash === "account") return renderAccount();
   renderHome();
 }
 
@@ -1330,7 +1380,7 @@ function addDishLog(dish, factor) {
     portionText: portionLabel(factor)
   };
   logs.push(item);
-  save(LS.logs, logs);
+  save(Account.key(LS.logs), logs);
   toast("已记入" + mealName(ui.meal) + " · " + item.kcal + " kcal");
 }
 
@@ -1340,6 +1390,7 @@ document.body.addEventListener("click", async (e) => {
   if (e.target.closest("#refreshMenu")) { await route(); return; }
   if (e.target.closest("#startPersonalDemo")) { setDemo(true); return; }
   if (e.target.closest("#stopPersonalDemo")) { setDemo(false); return; }
+  if (e.target.closest("#logoutBtn")) { Account.logout(); toast("已退出登录，当前为游客模式"); route(); return; }
   const roleBtn = e.target.closest("[data-role]");
   if (roleBtn) {
     const type = roleBtn.dataset.role;
@@ -1519,7 +1570,7 @@ document.body.addEventListener("click", async (e) => {
   if (pref) {
     const name = pref.dataset.pref;
     prefs.tastes = prefs.tastes.includes(name) ? prefs.tastes.filter((t) => t !== name) : prefs.tastes.concat(name);
-    save(LS.prefs, prefs);
+    save(Account.key(LS.prefs), prefs);
     pref.classList.toggle("on", prefs.tastes.includes(name));
     return;
   }
@@ -1529,14 +1580,14 @@ document.body.addEventListener("click", async (e) => {
     if (prefs.excluded.includes(name)) prefs.excluded = prefs.excluded.filter((t) => t !== name);
     else if (prefs.excluded.length >= 5) { toast("忌口最多 5 项"); return; }
     else prefs.excluded = prefs.excluded.concat(name);
-    save(LS.prefs, prefs);
+    save(Account.key(LS.prefs), prefs);
    ex.classList.toggle("on", prefs.excluded.includes(name));
     return;
   }
   const del = e.target.closest("[data-del]");
   if (del) {
     logs = logs.filter((item) => String(item.uid) !== del.dataset.del);
-    save(LS.logs, logs);
+    save(Account.key(LS.logs), logs);
     renderStats();
     return;
   }
@@ -1581,14 +1632,14 @@ document.body.addEventListener("click", async (e) => {
     if (b && (Number(b) <= 0 || Number(b) > 999)) { toast("预算请填 1 到 999，或留空"); return; }
     goal = Math.round(n);
     prefs.budget = b;
-    save(LS.goal, goal);
-    save(LS.prefs, prefs);
+    save(Account.key(LS.goal), goal);
+    save(Account.key(LS.prefs), prefs);
     toast("已保存");
   }
   if (e.target.id === "clearToday") {
     const key = todayKey();
     logs = logs.filter((item) => item.day !== key);
-    save(LS.logs, logs);
+    save(Account.key(LS.logs), logs);
     renderStats();
     toast("已清空今日记录");
   }
@@ -1604,7 +1655,8 @@ document.body.addEventListener("input", (e) => {
   }
 });
 window.addEventListener("storage", (e) => {
-  if (e.key === PersonalApi.storageKey || e.key === null) { snapshotInputs(); route(); }
+  if (e.key === Account.SESSION_KEY || e.key === Account.USERS_KEY) onAccountChange();
+  if (e.key === PersonalApi.storageKey || e.key === Account.SESSION_KEY || e.key === Account.USERS_KEY || e.key === null) { snapshotInputs(); route(); }
 });
 window.addEventListener("hashchange", () => {
   route();
@@ -1612,6 +1664,24 @@ window.addEventListener("hashchange", () => {
 });
 
 applyTheme(load(LS.theme, "warm"));
+updateGreetName();
+
+document.body.addEventListener("submit", async (e) => {
+  if (e.target.id !== "account-form") return;
+  e.preventDefault();
+  const form = e.target;
+  const mode = e.submitter && e.submitter.value === "register" ? "register" : "login";
+  const buttons = form.querySelectorAll("button");
+  buttons.forEach((b) => { b.disabled = true; });
+  try {
+    const name = await Account[mode]($("#accName").value, $("#accPassword").value);
+    toast((mode === "register" ? "注册成功，已登录：" : "欢迎回来，") + name);
+    location.hash = "#home";
+  } catch (error) {
+    $("#accError").textContent = error.message;
+    buttons.forEach((b) => { b.disabled = false; });
+  }
+});
 if (!location.hash) location.hash = "#home";
 else route();
 
