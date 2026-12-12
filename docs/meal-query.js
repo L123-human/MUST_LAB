@@ -168,17 +168,17 @@ const MealQuery = (() => {
     // 口味匹配：命中几个偏好口味就得几分
     taste: (dish, ctx) => (ctx.tastes || []).filter((t) => dish.tastes.includes(t)).length,
     // 低脂：脂肪越少分越高，达到上限不加分
-    low_fat: (dish) => Math.max(0, RULES.FAT_CAP - (dish.fat || 0)) * RULES.FAT_WEIGHT,
+    low_fat: (dish) => Number.isFinite(dish.fat) ? Math.max(0, RULES.FAT_CAP - dish.fat) * RULES.FAT_WEIGHT : 0,
     // 高蛋白：按蛋白质克数加分
     high_protein: (dish) => (dish.protein || 0) * RULES.PROTEIN_WEIGHT,
     // 低碳水：碳水越多扣分越多
-    low_carb: (dish) => -(dish.carb || 0),
+    low_carb: (dish) => Number.isFinite(dish.carb) ? -dish.carb : -1000,
     // 营养缺口：吃了不超今日剩余热量 +1，超了 -1；蛋白质有缺口时，高蛋白菜再 +1
     nutrition_gap: (dish, ctx) => {
       const r = ctx.remaining;
       if (!r) return 0;
       let s = 0;
-      if (Number.isFinite(r.kcal)) s += dish.kcal <= r.kcal ? 1 : -1;
+      if (Number.isFinite(r.kcal) && Number.isFinite(dish.kcal)) s += dish.kcal <= r.kcal ? 1 : -1;
       if (fillsProteinGap(dish, r)) s += 1;
       return s;
     }
@@ -200,13 +200,13 @@ const MealQuery = (() => {
   function reasonFor(dish, names, ctx, parts, feedbackRank) {
     const matches = (ctx.tastes || []).filter((t) => dish.tastes.includes(t));
     let reason = names.includes("taste") && matches.length ? "口味相符：" + matches.join("、") : "符合当前筛选条件";
-    if (names.includes("low_fat")) reason += "；脂肪约 " + dish.fat + "g";
-    if (names.includes("high_protein")) reason += "；蛋白质约 " + dish.protein + "g";
-    if (names.includes("low_carb")) reason += "；碳水约 " + dish.carb + "g";
+    if (names.includes("low_fat") && Number.isFinite(dish.fat)) reason += "；脂肪约 " + dish.fat + "g";
+    if (names.includes("high_protein") && Number.isFinite(dish.protein)) reason += "；蛋白质约 " + dish.protein + "g";
+    if (names.includes("low_carb") && Number.isFinite(dish.carb)) reason += "；碳水约 " + dish.carb + "g";
     if (names.includes("nutrition_gap") && ctx.remaining) {
       // 热量和蛋白质分别判断，不能用合计分数推断（合计为 0 时可能是“超热量 -1、补蛋白 +1”）。
       const r = ctx.remaining;
-      if (Number.isFinite(r.kcal)) reason += dish.kcal <= r.kcal ? "；热量在今日剩余额度内" : "；会超出今日剩余热量";
+      if (Number.isFinite(r.kcal) && Number.isFinite(dish.kcal)) reason += dish.kcal <= r.kcal ? "；热量在今日剩余额度内" : "；会超出今日剩余热量";
       if (fillsProteinGap(dish, r)) reason += "；可补蛋白质";
     }
     if (feedbackRank === 1) reason += "；你已点赞，同分时优先";

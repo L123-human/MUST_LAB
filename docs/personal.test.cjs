@@ -363,3 +363,42 @@ test('home uses only today’s logged intake for health ranking and restores def
   a.run('toggleTheme()');
   assert.equal(a.run('lastOptions'), undefined);
 });
+
+test('new dishes and old custom placeholders stay pending in dietary records', async () => {
+  const a = await app();
+  await a.act('fixtureMenu.dishes.push({...fixtureMenu.dishes[0],id:20,kcal:400,protein:20,fat:12,carb:40}); await route()');
+  assert.equal(a.run('emptyDishDraft(0).kcal'), null);
+  assert.equal(a.run('dishById(20).kcal'), null);
+  a.run('addDishLog(dishById(20),1); renderStats()');
+  assert.match(a.element('#view').innerHTML, /1 条记录营养待补充/);
+  assert.equal(a.run('logs.at(-1).kcal'), null);
+});
+
+test('AI range and source survive portion scaling and later menu edits', async () => {
+  const a = await app();
+  a.run('addDishLog({...DISHES[0],nutritionSource:"ai",kcal:300,kcalRange:[200,400]},0.5); renderStats()');
+  assert.equal(a.run('logs.at(-1).kcal'), 150);
+  assert.match(a.element('#view').innerHTML, /AI 估算 100–200 kcal/);
+});
+
+test('whole-pot rows preserve optional grams and calculate per-serving values', async () => {
+  const a = await app();
+  const calc = rows => a.run('perServingRecipe('+JSON.stringify(rows)+',5)');
+  const beef = {name:'牛肉', grams:'500'};
+  const result = calc([beef,{name:'番茄',grams:'300'},{name:'食用油',grams:'20'}]);
+  assert.equal(result.values.kcal,222.2);
+  assert.equal(result.weights['牛肉'],500);
+  for (const row of [{name:'番茄',grams:''},{name:'自制酱',grams:'10'}]) {
+    const partial = calc([beef,row]);
+    assert.equal(partial.values.kcal,null);
+    assert.equal(partial.weights['牛肉'],500);
+  }
+  assert.throws(()=>calc([beef,beef]),/出现两次/);
+  assert.throws(()=>calc([{name:'',grams:'20'}]),/名称/);
+});
+
+test('ingredient list splits Chinese separators and newlines and collapses duplicate names', async () => {
+  const a = await app();
+  a.run('globalThis.text = "牛肉； 西红柿，鸡蛋、牛肉"');
+  assert.equal(a.run('ingredientNames(text + String.fromCharCode(10) + "盐;").join("/")'), "牛肉/西红柿/鸡蛋/盐");
+});

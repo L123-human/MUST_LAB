@@ -82,10 +82,12 @@ const Weekly = (() => {
     return [r.budget != null && "每餐 ≤ MOP "+r.budget, ...r.labels, ...r.tastes.filter(t=>!r.labels.includes(t)), ...r.excluded.map(s=>"避开"+s)].filter(Boolean).join(" · ") || "通用搭配（未识别额外条件）";
   }
   function dayCard(day) {
+    let missing = 0;
     const total = { price:0, kcal:0, protein:0, carb:0, fat:0 };
     const rows = Object.entries(periods).map(([period,name]) => {
       const slot = day+"/"+period, id = draft.slots[slot];
       const dish = options(period).find(d=>d.id===id);
+      if (dish && !Number.isFinite(dish.kcal)) missing++;
       if (dish) for (const k of Object.keys(total)) total[k] += dish[k];
       const label = dish?.name || (id==="skip" ? "不在校吃" : id ? "供应或条件已变，请换餐" : draft.applied!==null && !options(period).length ? "暂无符合条件的餐品" : "待安排");
       return '<button class="wk-slot" data-slot="'+slot+'"><small>'+name+'</small><strong>'+esc(label)+'</strong><span aria-hidden="true">›</span></button>';
@@ -94,7 +96,7 @@ const Weekly = (() => {
     const warnings = [["kcal","热量"," kcal"],["carb","碳水"," g"],["fat","脂肪"," g"]].filter(([k])=>total[k]>limits[k])
       .map(([k,n,u])=>n+"超过当日目标 "+(total[k]-limits[k])+u);
     return '<section class="wk-day"><header><h3>周'+ weekdays[dates.indexOf(day)]+'</h3><small>'+day.slice(5).replace("-"," / ")+'</small></header>'+rows+
-      '<details><summary>计划合计 · MOP '+total.price+' · '+total.kcal+' kcal</summary><p>蛋白质 '+total.protein+' g　碳水 '+total.carb+' g　脂肪 '+total.fat+' g</p></details>'+
+      '<details><summary>计划合计 · MOP '+total.price+' · '+total.kcal+' kcal'+(missing?'（已知，另有 '+missing+' 餐待补充）':'')+'</summary><p>蛋白质 '+total.protein+' g　碳水 '+total.carb+' g　脂肪 '+total.fat+' g</p></details>'+
       (warnings.length ? '<p class="wk-warn">'+warnings.join(" · ")+'</p>' : "")+'</section>';
   }
   function draw() {
@@ -153,7 +155,7 @@ const Weekly = (() => {
       },0);
     }
     list.sort((a,b)=>excess(a)-excess(b));
-    dialog.querySelector(".wk-options").innerHTML = list.map(d=>'<button data-choice="'+d.id+'"><strong>'+esc(d.name)+'</strong><small>MOP '+d.price+' · '+d.kcal+' kcal</small></button>').join("")+
+    dialog.querySelector(".wk-options").innerHTML = list.map(d=>'<button data-choice="'+d.id+'"><strong>'+esc(d.name)+'</strong><small>MOP '+d.price+' · '+kcalText(d)+'</small></button>').join("")+
       (!list.length?(draft.applied===null?'<p>生成初稿后可选择备选菜。</p>':'<p>暂无符合条件的菜品。</p>'):'')+'<button data-choice="skip">这餐不在校吃</button>';
     dialog.showModal();
   }

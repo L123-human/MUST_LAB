@@ -11,10 +11,10 @@ function buildMealPlanReason(picked, parsed, total) {
   if (parsed.excluded.length) {
     parts.push("已避开忌口「" + parsed.excluded.join("、") + "」（食材未核验菜品未纳入声称符合忌口的推荐）");
   }
-  if (parsed.sorts.includes("low_fat")) {
+  if (parsed.sorts.includes("low_fat") && picked.every(d=>Number.isFinite(d.fat))) {
     parts.push("合计脂肪约 " + Math.round(picked.reduce((n, d) => n + d.fat, 0)) + "g，偏向低脂");
   }
-  if (parsed.sorts.includes("high_protein")) {
+  if (parsed.sorts.includes("high_protein") && picked.every(d=>Number.isFinite(d.protein))) {
     parts.push("合计蛋白质约 " + Math.round(picked.reduce((n, d) => n + d.protein, 0)) + "g，偏向增肌/高蛋白");
   }
   const tasteHits = parsed.tastes.filter((t) => picked.some((d) => d.tastes.includes(t)));
