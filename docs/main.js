@@ -826,13 +826,13 @@ function setDemo(active) {
   try {
     if (active) sessionStorage.setItem(PersonalApi.sessionKey, "yes");
     else sessionStorage.removeItem(PersonalApi.sessionKey);
-  } catch (_) { toast("无法开启本地演示，请允许浏览器存储。"); return; }
+  } catch (_) { toast("无法进入试用模式，请检查浏览器存储设置。"); return; }
   demoActive = PersonalApi.active();
   personalSession++;
   ui.feedbackDrafts = {};
-  if (!active) view.innerHTML = '<p class="desc">已退出本地演示。</p>';
+  if (!active) view.innerHTML = '<p class="desc">已退出试用模式。</p>';
   const pending = route();
-  toast(active ? "已进入本地演示；请勿保存敏感信息。" : "已退出演示；本地数据仍保留。");
+  toast(active ? "已进入试用模式" : "已退出试用模式");
   return pending;
 }
 
@@ -859,7 +859,7 @@ function renderAccount() {
   const name = Account.current();
   if (name) {
     view.innerHTML = '<h1 class="h1">我的账号</h1><div class="setting-block"><p>当前账号：<strong>' + esc(name) + '</strong></p>' +
-      '<p class="desc">偏好、热量目标、饮食记录、收藏与反馈、本周餐单都保存在这个账号下，其他账号看不到。数据保存在此浏览器，不会跨设备同步。</p>' +
+      '<p class="desc">偏好、饮食记录与收藏按当前账号独立保存。</p>' +
       '<button class="btn btn-ghost btn-block" type="button" id="logoutBtn">退出登录</button></div>';
     return;
   }
@@ -871,11 +871,11 @@ function renderAccount() {
       '<button class="btn btn-block" type="submit" value="login">登录</button>' +
       '<button class="btn btn-soft btn-block" type="submit" value="register">注册新账号</button>' +
     '</form>' +
-    '<p class="desc">未登录时为游客模式，偏好保存在此浏览器的公共区域。账号只保存在此浏览器，密码仅保存加盐后的 SHA-256 摘要。</p>';
+    '<p class="desc">登录后，偏好与记录将按账号独立保存。</p>';
 }
 
 async function changePersonal(action, id, value) {
-  if (!demoActive) { toast("请登录后使用；当前可到收藏页开启本地演示。"); return false; }
+  if (!demoActive) { toast("请登录后使用收藏与反馈"); return false; }
   if (personalSaving) return false;
   personalSaving = true;
   const session = personalSession;
@@ -897,14 +897,14 @@ async function changePersonal(action, id, value) {
 }
 
 function personalPanel(d) {
-  if (!demoActive) return '<section class="panel"><h2>收藏与反馈</h2><p class="desc">请登录后使用，也可以先在收藏页试用本地演示。</p><a class="btn" href="#account">登录 / 注册</a> <a class="btn btn-soft" href="#favorites">前往收藏与反馈</a></section>';
+  if (!demoActive) return '<section class="panel"><h2>收藏与反馈</h2><p class="desc">登录后可使用收藏与反馈功能。</p><a class="btn" href="#account">登录 / 注册</a> <a class="btn btn-soft" href="#favorites">前往收藏与反馈</a></section>';
   if (personalError) return '<div class="panel" role="alert">' + esc(personalError) + '</div>';
   const favorite = personal.favorites.includes(d.id);
   const item = personal.feedback[d.id] || { mark: "", text: "" };
   // 保留未保存的文字。
   const draft = ui.feedbackDrafts[d.id] ?? item.text;
   return '<section class="panel personal-panel"><h2>收藏与反馈</h2>' +
-    '<p class="desc">本地演示 · 仅保存在此浏览器，共用设备可见。收藏不代表点赞。</p>' +
+    '<p class="desc">试用模式 · 记录对本设备的其他使用者可见。收藏不代表点赞。</p>' +
     '<div class="personal-actions"><button class="btn btn-soft" type="button" data-personal="' + (favorite ? 'unfavorite' : 'favorite') + '" data-id="' + d.id + '" aria-pressed="' + favorite + '">' + (favorite ? '取消收藏' : '收藏这道菜') + '</button>' +
     ['like', 'not-interested'].map((mark) => '<button class="chip' + (item.mark === mark ? ' on' : '') + '" type="button" data-personal="mark" data-value="' + mark + '" data-id="' + d.id + '" aria-pressed="' + (item.mark === mark) + '">' + (mark === 'like' ? '点赞' : '不感兴趣') + '</button>').join('') + '</div>' +
     '<p class="meta">再次点击所选标记可撤销；标记仅影响口味同分菜品的顺序。</p>' +
@@ -920,12 +920,12 @@ function renderFavorites() {
   showTop(true);
   let html = '<h1 class="h1">收藏与反馈</h1>' + menuNotice();
   if (!demoActive) {
-    view.innerHTML = html + '<div class="panel"><h2>请登录后使用</h2><p class="desc">登录后收藏和反馈按账号分开保存。也可以先进入本地演示试用，演示数据存于此浏览器的公共区域，共用设备可见，不会发送给食堂。</p><a class="btn" href="#account">登录 / 注册</a> <button class="btn btn-soft" type="button" id="startPersonalDemo">进入本地演示</button></div>';
+    view.innerHTML = html + '<div class="panel"><h2>请登录后使用</h2><p class="desc">登录后可使用收藏与反馈功能，也可先进入试用模式。</p><a class="btn" href="#account">登录 / 注册</a> <button class="btn btn-soft" type="button" id="startPersonalDemo">进入试用模式</button></div>';
     return;
   }
   html += PersonalApi.loggedIn()
     ? '<p class="desc">账号 ' + esc(Account.current()) + ' · ' + personal.favorites.length + ' / 20 项收藏</p>'
-    : '<p class="desc">本地演示 · 共用设备可见 · ' + personal.favorites.length + ' / 20 项收藏</p><button class="btn btn-ghost" type="button" id="stopPersonalDemo">退出本地演示</button>';
+    : '<p class="desc">试用模式 · 记录对本设备的其他使用者可见 · 已收藏 ' + personal.favorites.length + ' / 20</p><button class="btn btn-ghost" type="button" id="stopPersonalDemo">退出试用模式</button>';
   if (personalError) { view.innerHTML = html + '<p role="alert">' + esc(personalError) + '</p>'; return; }
   function recordCard(id, isFavorite) {
     const d = dishById(id);
@@ -1294,7 +1294,7 @@ function renderSettings() {
   view.innerHTML =
     '<h1 class="h1">设置</h1>' +
     '<div class="setting-block"><strong>账号</strong><p class="desc">' +
-      (Account.current() ? '当前账号：' + esc(Account.current()) : '游客模式 · 登录后偏好和记录按账号分开保存') + '</p>' +
+      (Account.current() ? '当前账号：' + esc(Account.current()) : '未登录') + '</p>' +
       '<a class="btn btn-soft btn-block" href="#account">' + (Account.current() ? '管理账号' : '登录 / 注册') + '</a></div>' +
     (window.sharedMenuMode === "student" ? "" : '<a class="btn btn-block" href="#admin">进入菜单管理</a>') +
     '<button class="btn btn-soft" type="button" data-open-onboarding>调整我的偏好</button><p class="desc">口味和忌口点选即保存；热量目标和预算需点击下方按钮保存。</p>' +
@@ -1440,7 +1440,7 @@ document.body.addEventListener("click", async (e) => {
   if (e.target.closest("#refreshMenu")) { await route(); return; }
   if (e.target.closest("#startPersonalDemo")) { setDemo(true); return; }
   if (e.target.closest("#stopPersonalDemo")) { setDemo(false); return; }
-  if (e.target.closest("#logoutBtn")) { Account.logout(); toast("已退出登录，当前为游客模式"); route(); return; }
+  if (e.target.closest("#logoutBtn")) { Account.logout(); toast("已退出登录"); route(); return; }
   const roleBtn = e.target.closest("[data-role]");
   if (roleBtn) {
     const type = roleBtn.dataset.role;
