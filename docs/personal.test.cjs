@@ -74,7 +74,7 @@ async function app() {
     localStorage: { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, v) },
     sessionStorage: { getItem: (k) => session.get(k) ?? null, setItem: (k, v) => session.set(k, v), removeItem: (k) => session.delete(k) }
   });
-  for (const file of ['menu.js', 'personal.js', 'personal-api.js', 'recommendation.js', 'single-meal.js', 'main.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, file), 'utf8'), context);
+  for (const file of ['menu.js', 'personal.js', 'personal-api.js', 'meal-query.js', 'recommendation.js', 'single-meal.js', 'main.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, file), 'utf8'), context);
   context.fixtureMenu = await vm.runInContext('MenuApi.read()', context);
   vm.runInContext('MenuApi.read = async () => JSON.parse(JSON.stringify(fixtureMenu))', context);
   await vm.runInContext('route()', context);
