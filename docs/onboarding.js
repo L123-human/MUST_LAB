@@ -6,7 +6,7 @@
   dialog.setAttribute('aria-labelledby', 'welcome-title');
   document.body.append(dialog);
   const groups={'菜系风味':['日式','韩式','川湘','粤式'],'想吃什么':['炸物','烤肉','面食','盖饭','轻食','汤水','下饭'],'口味':['清淡','微辣','中辣','麻辣','酸甜','甜口','浓郁'],'饮食偏好':['高蛋白','少油','素食']};
-  const aliases={日式:'日本 寿司',韩式:'韩世 韩国',炸物:'炸鸡 薯条',微辣:'辣椒',中辣:'辣椒',高蛋白:'蛋白质'};
+  const aliases={日式:'日本 寿司',韩式:'韩国',炸物:'炸鸡 薯条',微辣:'辣椒',中辣:'辣椒',高蛋白:'蛋白质'};
   let draft, opener, category='菜系风味', query='', busy=false;
   function renderTags(){
     const root=dialog.querySelector('#welcome-tastes');root.replaceChildren();

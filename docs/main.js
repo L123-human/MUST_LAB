@@ -767,6 +767,8 @@ function toggleTheme() {
   const next = document.documentElement.dataset.theme === "health" ? "warm" : "health";
   save(LS.theme, next);
   applyTheme(next);
+  const recommendations = $("#homeRecommendations");
+  if (recommendations) recommendations.innerHTML = homeRecommendationHtml();
   toast(next === "health" ? "已切换到健康主题" : "已切换到普通主题");
 }
 
@@ -990,15 +992,31 @@ function weekSeries() {
 }
 
 /* ---------- 页面渲染 ---------- */
+function homeRecommendationHtml() {
+  const filters = { maxBudget: prefs.budget, excludeIngredients: prefs.excluded, preferredTastes: prefs.tastes };
+  let options;
+  if (document.documentElement.dataset.theme === "health") {
+    const today = todayLogs();
+    options = {
+      strategies: ["taste", "nutrition_gap"],
+      ctx: { remaining: {
+        kcal: Math.max(0, goal - sumKcal(today)),
+        protein: Math.max(0, macroGoals().protein - sumMacro(today, "protein"))
+      } }
+    };
+  }
+  const { list } = getRecommendation(DISHES.filter(servesDish), filters, personal, options);
+  return list.map(dishCard).join("") || '<p>当前偏好下暂无推荐。可在菜单筛选中调整条件。</p>';
+}
+
 function renderHome(menu = false) {
   if (menu) return renderMenu();
   setTab("home"); showTop(true);
-  const recommended = getRecommendation(DISHES.filter(servesDish), { maxBudget: prefs.budget, excludeIngredients: prefs.excluded, preferredTastes: prefs.tastes }, personal).list;
   view.innerHTML = '<section class="single-card"><h1>今天想吃什么？</h1><form id="single-form">'+
     '<label for="mealQuery">预算、口味或忌口</label><textarea id="mealQuery" placeholder="15 澳门元以内，低脂，不要香菜">'+esc(ui.mealQuery || "")+'</textarea>'+
     '<button class="btn">帮我配一餐</button><small>规则配餐 · 演示菜单</small></form></section>'+
     mealResultHtml()+'<div class="section-head"><h2>今日菜品</h2><a href="#menu">查看全部</a></div>'+
-    '<div class="list">'+(recommended.map(dishCard).join("") || '<p>当前偏好下暂无推荐。可在菜单筛选中调整条件。</p>')+'</div>'+
+    '<div class="list" id="homeRecommendations">'+homeRecommendationHtml()+'</div>'+
     '<a class="week-entry" href="#weekly"><strong>本周餐单</strong><span>安排一周三餐 ↗</span></a>';
 }
 
@@ -1252,7 +1270,7 @@ function renderSettings() {
     '<div class="setting-block"><strong>账号</strong><p class="desc">' +
       (Account.current() ? '当前账号：' + esc(Account.current()) : '游客模式 · 登录后偏好和记录按账号分开保存') + '</p>' +
       '<a class="btn btn-soft btn-block" href="#account">' + (Account.current() ? '管理账号' : '登录 / 注册') + '</a></div>' +
-    '<a class="btn btn-block" href="#admin">进入菜单管理</a><button class="btn btn-soft" type="button" data-open-onboarding>调整我的偏好</button><p class="desc">修改后请点击保存。口味影响排序，忌口和预算过滤菜品；热量目标仅保存在本机。</p>' +
+    '<a class="btn btn-block" href="#admin">进入菜单管理</a><button class="btn btn-soft" type="button" data-open-onboarding>调整我的偏好</button><p class="desc">口味和忌口点选即保存；热量目标和预算需点击下方按钮保存。</p>' +
     '<div class="setting-block"><div class="field"><label for="goal">每日热量目标（kcal）</label>' +
       '<input id="goal" type="number" min="800" max="4000" value="' + esc(goal) + '"></div>' +
       '<div class="field"><label for="budget">单份预算上限（MOP，可空）</label>' +

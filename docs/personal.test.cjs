@@ -343,3 +343,23 @@ test('pending menu reads do not keep personal records visible or allow writes af
   assert.deepEqual(JSON.parse(a.stored.get('canteen_personal_demo_v1')).favorites, [13]);
   assert.match(a.element('#view').innerHTML, /请登录后使用/);
 });
+
+test('home uses only today’s logged intake for health ranking and restores default ranking in warm mode', async () => {
+  const a = await app();
+  a.run(`goal = 2000;
+    logs = [{day: todayKey(), kcal: 1400, protein: 75}, {day: "2000-01-01", kcal: 800, protein: 30}];
+    ui.day = "2000-01-01";
+    let lastOptions;
+    const originalGetRecommendation = getRecommendation;
+    getRecommendation = (...args) => { lastOptions = args[3]; return originalGetRecommendation(...args); };
+    applyTheme("warm"); renderHome();`);
+  assert.equal(a.run('lastOptions'), undefined);
+  a.run('toggleTheme()');
+  assert.deepEqual(JSON.parse(a.run('JSON.stringify(lastOptions)')), {
+    strategies: ['taste', 'nutrition_gap'], ctx: { remaining: { kcal: 600, protein: 25 } }
+  });
+  a.run('logs.push({day: todayKey(), kcal: 700, protein: 35}); renderHome()');
+  assert.deepEqual(JSON.parse(a.run('JSON.stringify(lastOptions.ctx.remaining)')), { kcal: 0, protein: 0 });
+  a.run('toggleTheme()');
+  assert.equal(a.run('lastOptions'), undefined);
+});
