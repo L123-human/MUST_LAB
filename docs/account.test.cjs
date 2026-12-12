@@ -122,3 +122,50 @@ test('保存期间切换账号：记录不会写进另一个账号', async () =>
   assert.equal(stored.get('canteen_personal_demo_v1@alice'), undefined);
   assert.equal(stored.get('canteen_personal_demo_v1@bob'), undefined);
 });
+
+test('新注册的账号使用 PBKDF2-SHA256（60 万次迭代），并记录算法和次数', async () => {
+  const { act, stored } = setup();
+  await act('await Account.register("alice", "secret123")');
+  const user = JSON.parse(stored.get('canteen_users_v1')).alice;
+  assert.equal(user.algo, 'pbkdf2-sha256');
+  assert.equal(user.iterations, 600000);
+  assert.match(user.hash, /^[0-9a-f]{64}$/);
+});
+
+test('旧账号（单次 SHA-256）仍能登录，登录成功后自动升级为 PBKDF2；密码错误时不升级', async () => {
+  const { act, run, stored } = setup();
+  const salt = 'oldsalt';
+  const digest = require('node:crypto').createHash('sha256').update(salt + ':secret123').digest('hex');
+  const legacy = { salt, hash: digest, created: '2026-12-01T00:00:00.000Z' };
+  stored.set('canteen_users_v1', JSON.stringify({ legacy }));
+
+  await assert.rejects(act('await Account.login("legacy", "wrong-pass")'), /用户名或密码错误/);
+  assert.equal(JSON.parse(stored.get('canteen_users_v1')).legacy.algo, undefined);
+
+  await act('await Account.login("legacy", "secret123")');
+  assert.equal(run('Account.current()'), 'legacy');
+  const upgraded = JSON.parse(stored.get('canteen_users_v1')).legacy;
+  assert.equal(upgraded.algo, 'pbkdf2-sha256');
+  assert.equal(upgraded.created, legacy.created);
+  await act('Account.logout(); await Account.login("legacy", "secret123")');
+  assert.equal(run('Account.current()'), 'legacy');
+});
+
+test('用户名不区分英文大小写：Alice 注册后可用 ALICE 登录，alice 不能重复注册', async () => {
+  const { act, run } = setup();
+  await act('await Account.register("Alice", "secret123")');
+  assert.equal(run('Account.current()'), 'alice');
+  await assert.rejects(act('await Account.register("alice", "another1")'), /已被注册/);
+  await act('Account.logout(); await Account.login("ALICE", "secret123")');
+  assert.equal(run('Account.current()'), 'alice');
+});
+
+test('早期带大写的旧用户名：用小写也能登录，并保留原来的数据存储位置', async () => {
+  const { act, run, stored } = setup();
+  await act('await Account.register("temp", "secret123")');
+  const users = JSON.parse(stored.get('canteen_users_v1'));
+  stored.set('canteen_users_v1', JSON.stringify({ Bob: users.temp }));
+  await act('Account.logout(); await Account.login("bob", "secret123")');
+  assert.equal(run('Account.current()'), 'Bob');
+  assert.equal(run('Account.key("canteen_prefs")'), 'canteen_prefs@Bob');
+});

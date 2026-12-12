@@ -18,6 +18,16 @@ const MealQuery = (() => {
     { keys: ["微辣", "少辣"], sort: "taste", label: "微辣", taste: "微辣" }
   ];
   const DEFAULT_EXCLUDES = ["香菜", "葱", "蒜", "花生", "鸡蛋", "牛肉", "猪肉", "虾"];
+
+  // 打分规则里用到的数值，集中放在这里，方便说明和调整（均为项目演示规则，非医学标准）。
+  const RULES = {
+    FAT_CAP: 30,              // 低脂：脂肪达到 30g 及以上不再加分
+    FAT_WEIGHT: 2,            // 低脂：每少 1g 脂肪加 2 分
+    PROTEIN_WEIGHT: 3,        // 高蛋白：每 1g 蛋白质加 3 分
+    PROTEIN_GAP_MIN: 20,      // 营养缺口：今日蛋白质还差 20g 及以上才算有缺口
+    HIGH_PROTEIN_DISH: 25,    // 营养缺口：蛋白质 25g 及以上算高蛋白菜
+    MEAL_TASTE_WEIGHT: 20     // 配餐：每命中一个偏好口味加 20 分
+  };
   const excludeList = () => (typeof EXCLUDES !== "undefined" ? EXCLUDES : DEFAULT_EXCLUDES);
 
   /* ---------- 菜品数据检查 ---------- */
@@ -41,15 +51,43 @@ const MealQuery = (() => {
     /(?:不超过|低于|少于)\s*(\d+(?:\.\d+)?)/
   ];
 
+  // 热量、营养素的数量（如“热量不超过600”“少于30克脂肪”）不是预算，识别预算前先去掉。
+  const NUTRIENT_AMOUNT = /(?:热量|卡路里|能量|蛋白质?|脂肪|碳水(?:化合物)?|糖)\s*(?:不超过|低于|少于|小于|以内|最多)?\s*\d+(?:\.\d+)?\s*(?:千卡|大卡|卡路里|卡|kcal|毫克|mg|克|g)?/gi;
+  const UNIT_AMOUNT = /\d+(?:\.\d+)?\s*(?:千卡|大卡|卡路里|卡|kcal|毫克|mg|克|g)(?![a-z])/gi;
+
+  function parseBudget(raw) {
+    const text = raw.replace(NUTRIENT_AMOUNT, " ").replace(UNIT_AMOUNT, " ");
+    for (const re of BUDGET_PATTERNS) {
+      const m = text.match(re);
+      if (m) return Number(m[1]);
+    }
+    return null;
+  }
+
+  // 把“不要”后面的一段拆成多个忌口。“和”只在两边都是清单内食材时才当分隔符，
+  // 避免把“和牛”拆成“和”“牛”。清单外的词如果包含清单内食材（如“葱花”含“葱”），按该食材处理。
+  function splitExclusions(phrase, list) {
+    const known = [], unknown = [];
+    for (const part of phrase.split(/[、,，及与\/\s]+/)) {
+      if (!part) continue;
+      const pieces = part.split("和");
+      const tokens = pieces.length > 1 && pieces.every((x) => x) && pieces.some((x) => list.includes(x)) ? pieces : [part];
+      for (const token of tokens) {
+        if (list.includes(token)) { known.push(token); continue; }
+        const inside = list.filter((ing) => token.includes(ing));
+        if (inside.length) known.push(...inside);
+        else if (token.length <= 16 && !PREF_ALIASES.some((p) => p.keys.includes(token))) unknown.push(token);
+      }
+    }
+    return { known, unknown };
+  }
+
   function parse(text) {
     const raw = String(text || "").trim();
     const parsed = { budget: null, excluded: [], sorts: [], tastes: [], labels: [], raw };
     if (!raw) return parsed;
 
-    for (const re of BUDGET_PATTERNS) {
-      const m = raw.match(re);
-      if (m) { parsed.budget = Number(m[1]); break; }
-    }
+    parsed.budget = parseBudget(raw);
 
     const list = excludeList();
     list.forEach((ing) => {
@@ -57,17 +95,16 @@ const MealQuery = (() => {
         parsed.excluded.push(ing);
       }
     });
+    const unknown = [];
     for (const match of raw.matchAll(/(?:不要|别放|不含|不吃|忌口)\s*([^，。；;！!\n]+)/g)) {
-      for (const item of match[1].split(/[、,和及与]/)) {
-        const name = item.trim();
-        if (!name) continue;
-        if (!list.includes(name)) {
-          // 不在忌口清单里的食材无法核对，交给调用方提示用户。
-          if (name.length <= 16 && !PREF_ALIASES.some((p) => p.keys.includes(name))) parsed.unknownExclusion = name;
-          break;
-        }
-        if (!parsed.excluded.includes(name)) parsed.excluded.push(name);
-      }
+      const found = splitExclusions(match[1].trim(), list);
+      found.known.forEach((name) => { if (!parsed.excluded.includes(name)) parsed.excluded.push(name); });
+      found.unknown.forEach((name) => { if (!unknown.includes(name)) unknown.push(name); });
+    }
+    // 清单外的食材无法核对，全部交给调用方提示用户；unknownExclusion 保留第一个，兼容旧代码。
+    if (unknown.length) {
+      parsed.unknownExclusions = unknown;
+      parsed.unknownExclusion = unknown[0];
     }
 
     if (/少碳水|低碳水|低碳/.test(raw)) {
@@ -85,13 +122,17 @@ const MealQuery = (() => {
   }
 
   // 把输入的需求和已保存的偏好合并：忌口、口味取并集，预算取较小值。
+  // 返回新对象，不修改传入的 parsed。
   function withPreferences(parsed, preferences = {}) {
-    parsed.excluded = [...new Set([...parsed.excluded, ...(preferences.excluded || [])])];
-    parsed.tastes = [...new Set([...parsed.tastes, ...(preferences.tastes || [])])];
+    const merged = {
+      ...parsed,
+      excluded: [...new Set([...parsed.excluded, ...(preferences.excluded || [])])],
+      tastes: [...new Set([...parsed.tastes, ...(preferences.tastes || [])])]
+    };
     if (preferences.budget !== "" && preferences.budget != null && Number.isFinite(Number(preferences.budget))) {
-      parsed.budget = Math.min(parsed.budget ?? Infinity, Number(preferences.budget));
+      merged.budget = Math.min(parsed.budget ?? Infinity, Number(preferences.budget));
     }
-    return parsed;
+    return merged;
   }
 
   /* ---------- 硬性筛选（不满足就一定不推荐，打分无法突破） ----------
@@ -119,23 +160,26 @@ const MealQuery = (() => {
   }
 
   /* ---------- 打分策略 ---------- */
+  const fillsProteinGap = (dish, remaining) =>
+    Number.isFinite(remaining.protein) && remaining.protein >= RULES.PROTEIN_GAP_MIN && dish.protein >= RULES.HIGH_PROTEIN_DISH;
+
   // ctx: { tastes: [偏好口味], remaining: { kcal, protein } 今日剩余额度 }
   const strategies = {
     // 口味匹配：命中几个偏好口味就得几分
     taste: (dish, ctx) => (ctx.tastes || []).filter((t) => dish.tastes.includes(t)).length,
-    // 低脂：脂肪越少分越高，30g 以上不加分
-    low_fat: (dish) => Math.max(0, 30 - (dish.fat || 0)) * 2,
-    // 高蛋白：每克蛋白质 3 分
-    high_protein: (dish) => (dish.protein || 0) * 3,
+    // 低脂：脂肪越少分越高，达到上限不加分
+    low_fat: (dish) => Math.max(0, RULES.FAT_CAP - (dish.fat || 0)) * RULES.FAT_WEIGHT,
+    // 高蛋白：按蛋白质克数加分
+    high_protein: (dish) => (dish.protein || 0) * RULES.PROTEIN_WEIGHT,
     // 低碳水：碳水越多扣分越多
     low_carb: (dish) => -(dish.carb || 0),
-    // 营养缺口：吃了不超今日剩余热量 +1，超了 -1；蛋白质缺口 ≥20g 时高蛋白菜（≥25g）再 +1
+    // 营养缺口：吃了不超今日剩余热量 +1，超了 -1；蛋白质有缺口时，高蛋白菜再 +1
     nutrition_gap: (dish, ctx) => {
       const r = ctx.remaining;
       if (!r) return 0;
       let s = 0;
       if (Number.isFinite(r.kcal)) s += dish.kcal <= r.kcal ? 1 : -1;
-      if (Number.isFinite(r.protein) && r.protein >= 20 && dish.protein >= 25) s += 1;
+      if (fillsProteinGap(dish, r)) s += 1;
       return s;
     }
   };
@@ -163,7 +207,7 @@ const MealQuery = (() => {
       // 热量和蛋白质分别判断，不能用合计分数推断（合计为 0 时可能是“超热量 -1、补蛋白 +1”）。
       const r = ctx.remaining;
       if (Number.isFinite(r.kcal)) reason += dish.kcal <= r.kcal ? "；热量在今日剩余额度内" : "；会超出今日剩余热量";
-      if (Number.isFinite(r.protein) && r.protein >= 20 && dish.protein >= 25) reason += "；可补蛋白质";
+      if (fillsProteinGap(dish, r)) reason += "；可补蛋白质";
     }
     if (feedbackRank === 1) reason += "；你已点赞，同分时优先";
     if (feedbackRank === -1) reason += "；你标记了不感兴趣，同分时靠后";
@@ -180,17 +224,17 @@ const MealQuery = (() => {
     }).sort((a, b) => b.score - a.score || b.feedbackRank - a.feedbackRank || a.id - b.id);
   }
 
-  // 配餐用：根据解析结果决定用哪些策略，口味每命中一个记 20 分（与原配餐规则一致）。
+  // 配餐用：根据解析结果决定用哪些策略，口味命中加权（与原配餐规则一致）。
   function strategiesFor(parsed) {
     const names = parsed.sorts.filter((s) => s in strategies);
     if (parsed.tastes.length) names.push("taste");
     return names;
   }
   function mealScore(dish, parsed) {
-    return score(dish, strategiesFor(parsed), { tastes: parsed.tastes }, { taste: 20 }).total;
+    return score(dish, strategiesFor(parsed), { tastes: parsed.tastes }, { taste: RULES.MEAL_TASTE_WEIGHT }).total;
   }
 
-  return { parse, withPreferences, filter, strategies, score, rank, strategiesFor, mealScore, ingredientsComplete, hasExcluded };
+  return { RULES, parse, withPreferences, filter, strategies, score, rank, strategiesFor, mealScore, ingredientsComplete, hasExcluded };
 })();
 
 /* 兼容旧函数名：已有页面和测试继续可用 */

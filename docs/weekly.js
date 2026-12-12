@@ -46,8 +46,8 @@ const Weekly = (() => {
   function generate() {
     if (!draft.days.length || !draft.input.trim()) return;
     // 与一句话配餐一致：清单外的忌口无法核对食材，不生成餐单。
-    const unknown = mealConditions(draft.input.trim(), prefs).unknownExclusion;
-    if (unknown) { toast("无法核对忌口「" + unknown + "」，请调整输入或向窗口核实食材"); return; }
+    const unknown = mealConditions(draft.input.trim(), prefs).unknownExclusions;
+    if (unknown) { toast("无法核对忌口「" + unknown.join("、") + "」，请调整输入或向窗口核实食材"); return; }
     draft.applied = draft.input.trim();
     const count = new Map();
     for (const day of dates.filter(d => draft.days.includes(d))) {
