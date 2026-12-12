@@ -94,7 +94,8 @@ const MealQuery = (() => {
     return parsed;
   }
 
-  /* ---------- 硬性筛选（不满足就一定不推荐，打分无法突破） ---------- */
+  /* ---------- 硬性筛选（不满足就一定不推荐，打分无法突破） ----------
+   * 忌口与配餐共用 hasExcluded：食材名互相包含即视为含有（如「花生油」含「花生」）。 */
   // prefs: { maxBudget, excludeIngredients }
   function filter(dishes, prefs = {}) {
     const { maxBudget, excludeIngredients = [] } = prefs;
@@ -108,7 +109,7 @@ const MealQuery = (() => {
       let reason = "";
       if (dish.available !== true) reason = dish.available === false ? "暂不可供应" : "可售状态待确认";
       else if (dish.verified !== true) reason = "食材待核验";
-      else if (excludeIngredients.some((ing) => dish.ingredients.includes(ing))) reason = "包含被排除食材";
+      else if (hasExcluded(dish, excludeIngredients)) reason = "包含被排除食材";
       else if (hasBudget && (!Number.isFinite(dish.price) || dish.price < 0)) reason = "价格待确认";
       else if (hasBudget && dish.price > budget) reason = "超出预算";
       if (reason) rejectReasons.push("【" + dish.name + "】" + reason);
@@ -159,8 +160,10 @@ const MealQuery = (() => {
     if (names.includes("high_protein")) reason += "；蛋白质约 " + dish.protein + "g";
     if (names.includes("low_carb")) reason += "；碳水约 " + dish.carb + "g";
     if (names.includes("nutrition_gap") && ctx.remaining) {
-      reason += parts.nutrition_gap >= 0 ? "；热量在今日剩余额度内" : "；会超出今日剩余热量";
-      if (Number.isFinite(ctx.remaining.protein) && ctx.remaining.protein >= 20 && dish.protein >= 25) reason += "，可补蛋白质";
+      // 热量和蛋白质分别判断，不能用合计分数推断（合计为 0 时可能是“超热量 -1、补蛋白 +1”）。
+      const r = ctx.remaining;
+      if (Number.isFinite(r.kcal)) reason += dish.kcal <= r.kcal ? "；热量在今日剩余额度内" : "；会超出今日剩余热量";
+      if (Number.isFinite(r.protein) && r.protein >= 20 && dish.protein >= 25) reason += "；可补蛋白质";
     }
     if (feedbackRank === 1) reason += "；你已点赞，同分时优先";
     if (feedbackRank === -1) reason += "；你标记了不感兴趣，同分时靠后";
