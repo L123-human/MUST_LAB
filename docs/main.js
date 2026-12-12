@@ -14,7 +14,7 @@ const LS = {
   theme: "canteen_theme",
   goal: "canteen_goal",
   prefs: "canteen_prefs",
-  logs: "canteen_logs"
+  logs: "canteen_logs", dishes: "canteen_dishes", role: "canteen_role", reports: "canteen_reports"
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -42,7 +42,663 @@ function esc(s) {
 let goal = load(LS.goal, 2000);
 let prefs = load(LS.prefs, { tastes: [], excluded: [], budget: "" });
 let logs = load(LS.logs, []);
-let ui = { kw: "", taste: "", selectedTastes: [], meal: "lunch", factor: 1, aiText: "", aiHits: null, aiMode: "food", feedbackDrafts: {}, day: "" };
+let ui = { kw: "", taste: "", selectedTastes: [], meal: "lunch", factor: 1, aiText: "", aiHits: null, aiMode: "food", adminFilterStall: "", adminStatus: "all", formTastes: [], feedbackDrafts: {}, day: "" };
+
+const REPORT_STATUS_LABEL = {
+  pending: "Pending",
+  corrected: "Corrected",
+  nochange: "No change required"
+};
+
+let role = load(LS.role, { type: "user", stall: 0 });
+let reports = load(LS.reports, []);
+const dishes = DISHES;
+let adminFormDraft = null;
+function cloneDish(d) {
+  return Object.assign({}, d, {
+    tastes: (d.tastes || []).slice(),
+    ingredients: (d.ingredients || []).slice()
+  });
+}
+
+function saveDishes() {
+  save(LS.dishes, dishes);
+}
+
+function persistReports() {
+  save(LS.reports, reports);
+}
+
+function persistRole() {
+  save(LS.role, role);
+}
+
+function roleLabel() {
+  if (role.type === "admin") return "管理员";
+  if (role.type === "stallOwner") {
+    const s = STALLS[role.stall];
+    return "商家 · " + (s ? s.name : "");
+  }
+  return "同学（已登录）";
+}
+
+function activeStall(index) {
+  const stall = STALLS[index];
+  return Boolean(stall && stall.active !== false);
+}
+
+function servesDish(dish) {
+  return activeStall(dish.stall);
+}
+
+function activeStalls() {
+  return STALLS.map((stall, index) => ({ stall, index })).filter(item => activeStall(item.index));
+}
+
+function isStaff() {
+  return role.type === "admin" || (role.type === "stallOwner" && activeStall(role.stall));
+}
+
+function needsAdminRolePick() {
+  return ui.forceRolePick || !isStaff();
+}
+
+function isLoggedIn() {
+  return role.type === "user" || role.type === "stallOwner" || role.type === "admin";
+}
+
+function canEditStall(stallIdx) {
+  if (!activeStall(stallIdx)) return false;
+  if (role.type === "admin") return true;
+  if (role.type === "stallOwner") return Number(stallIdx) === Number(role.stall);
+  return false;
+}
+
+function nextDishId() {
+  return dishes.reduce((m, d) => Math.max(m, d.id), 0) + 1;
+}
+
+function nextReportId() {
+  return reports.reduce((m, r) => Math.max(m, r.id), 0) + 1;
+}
+
+/* 菜品 updatedAt：YYYY-MM-DD HH:mm */
+function nowStamp() {
+  const d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" +
+    String(d.getDate()).padStart(2, "0") + " " +
+    String(d.getHours()).padStart(2, "0") + ":" +
+    String(d.getMinutes()).padStart(2, "0");
+}
+
+function formatUpdatedAt(v) {
+  if (!v) return "尚未修改";
+  return String(v).replace("T", " ").slice(0, 16);
+}
+
+function ingredientsEqual(a, b) {
+  const norm = (list) => (list || []).map((x) => String(x).trim()).filter(Boolean).join("\0");
+  return norm(a) === norm(b);
+}
+
+function parseIngredientInput(raw) {
+  return String(raw || "").split(/[,，、]/).map((s) => s.trim()).filter(Boolean);
+}
+
+function isValidPrice(raw) {
+  const s = String(raw == null ? "" : raw).trim();
+  if (!s) return false;
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return false;
+  const n = Number(s);
+  return Number.isFinite(n) && n > 0;
+}
+
+function formatPrice(n) {
+  return Number(n).toFixed(2);
+}
+
+function sortDishes(list) {
+  return list.slice().sort((a, b) => {
+    const av = a.available === false ? 1 : 0;
+    const bv = b.available === false ? 1 : 0;
+    if (av !== bv) return av - bv;
+    const na = STALLS[a.stall].name;
+    const nb = STALLS[b.stall].name;
+    return na.localeCompare(nb, "zh") || a.id - b.id;
+  });
+}
+
+function dishImgSrc(d) {
+  if (d.img) return d.img;
+  const stall = STALLS[d.stall];
+  return stall && stall.img ? stall.img : "meal.png";
+}
+
+function renderAdminGate() {
+  setTab("settings");
+  showTop(true);
+  view.innerHTML =
+    '<h1 class="h1">菜单管理</h1>' +
+    '<p class="desc">请选择角色后继续（纯前端模拟，不做真登录）。</p>' +
+    '<div class="setting-block role-pick">' +
+      '<strong>选择角色</strong>' +
+      '<p class="desc" style="margin-bottom:10px">商家需指定所属摊位；管理员可管理全部摊位。</p>' +
+      '<button class="btn btn-block" type="button" data-role="admin">管理员</button>' +
+      '<p class="meta" style="margin:14px 0 8px">商家 · 选择所属摊位</p>' +
+      '<div class="chips">' +
+        activeStalls().map(({ stall: s, index: i }) =>
+          '<button class="chip" type="button" data-role="stallOwner" data-rolestall="' + i + '">' + esc(s.name) + "</button>"
+        ).join("") +
+      "</div>" +
+      '<a class="btn btn-ghost btn-block" href="#settings" style="margin-top:12px">返回设置</a>' +
+    "</div>";
+}
+
+function adminHeader(active) {
+  return '<header class="admin-heading"><div><h1 class="h1">菜单管理</h1>' +
+    '<p class="desc">' + esc(roleLabel()) + '</p></div>' +
+    '<div class="admin-links"><button id="switchRole" type="button">切换角色</button>' +
+    '<a href="#settings">返回设置</a></div></header>' +
+    '<nav class="admin-tabs" aria-label="菜单管理栏目">' +
+    '<a href="#admin"' + (active === "menu" ? ' aria-current="page"' : '') + '>菜品维护</a>' +
+    (role.type === "admin" ? '<a href="#admin/stalls"' + (active === "stalls" ? ' aria-current="page"' : '') + '>摊位管理</a>' : '') +
+    '<a href="#admin/reports"' + (active === "reports" ? ' aria-current="page"' : '') + '>错误报告</a></nav>';
+}
+
+function renderStallManager() {
+  if (role.type !== "admin" || needsAdminRolePick()) return renderAdminList();
+  setTab("settings");
+  showTop(true);
+  view.innerHTML = adminHeader("stalls") +
+    '<form id="stall-create" class="panel admin-form"><div class="field"><label for="stallName">新摊位名称</label>' +
+    '<input id="stallName" required maxlength="40" placeholder="例如：点心工坊"></div>' +
+    '<button class="btn" type="submit">新增摊位</button></form>' +
+    '<h2>摊位列表</h2><div class="admin-list">' +
+    STALLS.map((stall, index) => {
+      const active = activeStall(index);
+      const count = dishes.filter(dish => Number(dish.stall) === index).length;
+      return '<div class="admin-row"><strong>' + esc(stall.name) + '</strong>' +
+        '<div class="meta">' + (active ? "营业中" : "已停用") + ' · ' + count + ' 道菜品</div>' +
+        '<button class="btn btn-ghost" type="button" data-stall-active="' + index + '">' +
+        (active ? "停用" : "恢复营业") + '</button></div>';
+    }).join("") + '</div>';
+}
+
+function storeStalls(next) {
+  try {
+    save("canteen_stalls", next);
+  } catch {
+    toast("摊位保存失败，请检查浏览器存储后重试");
+    return false;
+  }
+  STALLS.splice(0, STALLS.length, ...next);
+  ui.mealRan = false;
+  ui.adminFilterStall = "";
+  renderStallManager();
+  return true;
+}
+
+document.body.addEventListener("submit", event => {
+  if (event.target.id !== "stall-create") return;
+  event.preventDefault();
+  if (role.type !== "admin" || needsAdminRolePick()) return;
+  const name = $("#stallName").value.trim();
+  if (!name) return toast("请输入摊位名称");
+  if (STALLS.some(stall => stall.name === name)) return toast("已有同名摊位，请检查下方列表");
+  if (storeStalls([...STALLS, {name, img: "", active: true}])) toast("已新增摊位");
+});
+
+function adminListFilter(list) {
+  return list.filter((dish) => {
+    if (!canEditStall(dish.stall)) return false;
+    if (role.type === "admin" && ui.adminFilterStall !== "" && String(dish.stall) !== ui.adminFilterStall) return false;
+    return ui.adminStatus === "all" || Boolean(dish.available) === (ui.adminStatus === "on");
+  });
+}
+
+function renderAdminList() {
+  if (needsAdminRolePick()) return renderAdminGate();
+  setTab("settings");
+  showTop(true);
+  ui.adminTab = "menu";
+  const list = adminListFilter(sortDishes(dishes.slice()));
+  view.innerHTML =
+    adminHeader("menu") +
+    '<div class="admin-list-heading"><h2>菜品列表</h2>' +
+    '<button class="btn" id="adminNew" type="button">＋ 新增菜品</button></div>' +
+    (role.type === "admin" ? '<div class="chips" role="group" aria-label="摊位筛选">' +
+      '<button class="chip' + (ui.adminFilterStall === "" ? " on" : "") + '" type="button" data-admin-stall="">全部摊位</button>' +
+      activeStalls().map(({ stall: s, index: i }) =>
+        '<button class="chip' + (String(ui.adminFilterStall) === String(i) ? " on" : "") +
+          '" type="button" data-admin-stall="' + i + '">' + esc(s.name) + "</button>"
+      ).join("") +
+    "</div>" : "") +
+    '<div class="chips" role="group" aria-label="在售状态">' +
+      [["all", "全部"], ["on", "在售"], ["off", "已下架"]].map(([value, label]) =>
+        '<button class="chip' + (ui.adminStatus === value ? ' on' : '') + '" type="button" data-admin-status="' +
+        value + '" aria-pressed="' + (ui.adminStatus === value) + '">' + label + '</button>'
+      ).join("") +
+    "</div>" +
+    '<div class="admin-list">' +
+      (list.length ? list.map((d) => {
+        const stallName = STALLS[d.stall] ? STALLS[d.stall].name : "?";
+        const can = canEditStall(d.stall);
+        return '<div class="admin-row' + (d.available ? "" : " is-off") + '">' +
+          '<div class="admin-row-main">' +
+            '<div class="dish-name"><span>' + esc(d.name) + '</span><span class="price">MOP ' + formatPrice(d.price) + "</span></div>" +
+            '<div class="meta">' + esc(stallName) + "</div>" +
+            '<div class="meta">在售：' + (d.available ? "是" : "否") +
+              " · 核验：" + (d.verified ? ("是（" + esc(d.verifiedAt || "—") + "）") : "否") +
+            "</div>" +
+            '<div class="meta">最后修改：' + esc(formatUpdatedAt(d.updatedAt)) + "</div>" +
+          "</div>" +
+          '<div class="admin-row-actions">' +
+            '<button class="btn btn-soft" type="button" data-admin-edit="' + d.id + '"' + (can ? "" : " disabled") + ">编辑</button>" +
+            '<button class="btn btn-ghost" type="button" data-toggle-avail="' + d.id + '"' + (can ? "" : " disabled") + ">" +
+              (d.available ? "下架" : "上架") + "</button>" +
+            '<button class="btn btn-ghost" type="button" data-toggle-verify="' + d.id + '"' + (can ? "" : " disabled") + ">" +
+              (d.verified ? "取消核验" : "核验") + "</button>" +
+          "</div>" +
+        "</div>";
+      }).join("") : '<div class="empty"><strong>没有符合条件的菜品</strong>试试调整筛选。</div>') +
+    "</div>";
+}
+
+function emptyDishDraft(stallIdx) {
+  return {
+    id: null,
+    name: "",
+    stall: stallIdx,
+    price: "",
+    portion: "中份",
+    img: "",
+    tastes: [],
+    ingredients: [],
+    available: true,
+    verified: false,
+    verifiedAt: null,
+    kcal: 400,
+    protein: 20,
+    fat: 12,
+    carb: 40
+  };
+}
+
+function renderAdminForm(editId) {
+  if (needsAdminRolePick()) return renderAdminGate();
+  setTab("settings");
+  showTop(true);
+  if (!activeStalls().length) {
+    toast("请先新增或恢复一个摊位");
+    return renderStallManager();
+  }
+  const isNew = editId == null || editId === "new";
+  let draft = adminFormDraft;
+  if (!draft) {
+    if (isNew) {
+      const stall = role.type === "stallOwner" ? Number(role.stall) : activeStalls()[0].index;
+      draft = emptyDishDraft(stall);
+    } else {
+      const found = dishById(editId);
+      if (!found) {
+        toast("菜品不存在，可能已被删除");
+        location.hash = "#admin";
+        return;
+      }
+      if (!canEditStall(found.stall)) {
+        toast("无权操作该摊位");
+        location.hash = "#admin";
+        return;
+      }
+      draft = cloneDish(found);
+    }
+    adminFormDraft = draft;
+  }
+  ui.formTastes = (draft.tastes || []).slice();
+  const stallDisabled = role.type === "stallOwner";
+
+  view.innerHTML =
+    '<h1 class="h1">' + (isNew ? "新增菜品" : "编辑菜品") + "</h1>" +
+    '<p class="desc">' + esc(roleLabel()) + "</p>" +
+    '<div class="panel admin-form">' +
+      '<div class="field"><label for="fName">菜名 *</label>' +
+        '<input id="fName" value="' + esc(draft.name) + '" placeholder="例如：农家小炒肉"></div>' +
+      '<div class="field"><label for="fPhoto">菜品照片</label>' +
+        '<input id="fPhoto" type="file" accept="image/jpeg,image/png,image/webp">' +
+        '<p class="meta" id="photoStatus" role="status">可选 JPG、PNG 或 WebP，最多 8 MB。保存后在本浏览器显示。</p>' +
+        '<img id="photoPreview" alt="所选菜品照片" ' + (draft.img ? 'src="' + esc(draft.img) + '"' : 'hidden') + '></div>' +
+      '<div class="field"><label for="fStall">摊位 *</label>' +
+        '<select id="fStall"' + (stallDisabled ? " disabled" : "") + ">" +
+          activeStalls().map(({ stall: s, index: i }) =>
+            '<option value="' + i + '"' + (Number(draft.stall) === i ? " selected" : "") + ">" + esc(s.name) + "</option>"
+          ).join("") +
+        "</select></div>" +
+      '<div class="field"><label for="fPrice">价格 *</label>' +
+        '<input id="fPrice" type="number" min="0.01" step="0.01" inputmode="decimal" value="' +
+          esc(draft.price === "" || draft.price == null ? "" : draft.price) + '" placeholder="例如：18.00"></div>' +
+      '<div class="field"><label for="fPortion">份量</label>' +
+        '<input id="fPortion" value="' + esc(draft.portion || "") + '" placeholder="中份"></div>' +
+      '<div class="field"><label>口味标签</label><div class="chips" id="formTastes">' +
+        TASTES.map((t) =>
+          '<button class="chip' + (ui.formTastes.includes(t) ? " on" : "") + '" type="button" data-form-taste="' + esc(t) + '">' + esc(t) + "</button>"
+        ).join("") +
+      "</div></div>" +
+      '<div class="field"><label for="fIngredients">配料（逗号分隔）</label>' +
+        '<input id="fIngredients" value="' + esc((draft.ingredients || []).join("，")) + '" placeholder="猪肉，辣椒，蒜"></div>' +
+      '<div class="switch-row">' +
+        '<label class="switch-lab"><input type="checkbox" id="fAvailable"' + (draft.available !== false ? " checked" : "") + "> 可用（在售）</label>" +
+        '<label class="switch-lab"><input type="checkbox" id="fVerified"' + (draft.verified ? " checked" : "") + "> 已核验</label>" +
+      "</div>" +
+      '<button class="btn btn-block" id="saveDish" type="button">保存</button>' +
+      '<button class="btn btn-ghost btn-block" id="cancelDish" type="button" style="margin-top:8px">取消</button>' +
+    "</div>";
+  $("#fPhoto").addEventListener("change", async event => {
+    const input = event.currentTarget;
+    const file = input.files[0];
+    if (!file) return;
+    const status = $("#photoStatus");
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 8 * 1024 * 1024) {
+      status.textContent = "请选择 8 MB 以内的 JPG、PNG 或 WebP 图片。";
+      input.value = "";
+      return;
+    }
+    const controls = [input, $("#saveDish"), ...view.querySelectorAll("[data-form-taste]")];
+    controls.forEach(control => control.disabled = true);
+    status.textContent = "正在准备图片…";
+    const url = URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      if (!input.isConnected || draft !== adminFormDraft) return;
+      const scale = Math.min(1, 720 / Math.max(image.width, image.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      draft.img = canvas.toDataURL("image/jpeg", 0.78);
+      const preview = $("#photoPreview");
+      preview.src = draft.img;
+      preview.hidden = false;
+      status.textContent = "预览已更新，点击保存后生效。";
+    } catch {
+      status.textContent = "无法读取这张图片，请重新选择。";
+      input.value = "";
+    } finally {
+      URL.revokeObjectURL(url);
+      controls.forEach(control => control.disabled = false);
+    }
+  });
+}
+
+function readAdminForm() {
+  const stallEl = $("#fStall");
+  const stall = role.type === "stallOwner"
+    ? Number(role.stall)
+    : (stallEl ? Number(stallEl.value) : NaN);
+  return {
+    name: ($("#fName") && $("#fName").value || "").trim(),
+    stall: stall,
+    priceRaw: ($("#fPrice") && $("#fPrice").value || "").trim(),
+    portion: ($("#fPortion") && $("#fPortion").value || "").trim() || "中份",
+    tastes: ui.formTastes.slice(),
+    ingredients: parseIngredientInput($("#fIngredients") && $("#fIngredients").value),
+    available: !!($("#fAvailable") && $("#fAvailable").checked),
+    verified: !!($("#fVerified") && $("#fVerified").checked)
+  };
+}
+
+function saveAdminDish(editId) {
+  const isNew = editId == null || editId === "new";
+  const form = readAdminForm();
+  if (!form.name || form.priceRaw === "" || form.stall === "" || form.stall == null || Number.isNaN(Number(form.stall))) {
+    toast("请填写菜名、摊位和价格");
+    return false;
+  }
+  if (!isValidPrice(form.priceRaw)) {
+    toast("价格无效，请填写大于 0 且最多两位小数的金额");
+    return false;
+  }
+  if (!canEditStall(form.stall)) {
+    toast("无权操作该摊位");
+    return false;
+  }
+  const price = Number(form.priceRaw);
+  const dup = dishes.some((d) =>
+    Number(d.stall) === Number(form.stall) &&
+    d.name === form.name &&
+    (isNew || d.id !== Number(editId))
+  );
+  if (dup) {
+    toast("该摊位已存在同名菜品");
+    return false;
+  }
+
+  const nextDishes = dishes.slice();
+  const stamp = nowStamp();
+  let unverifiedByIngredients = false;
+  if (isNew) {
+    const item = {
+      id: nextDishId(),
+      name: form.name,
+      stall: Number(form.stall),
+      price: price,
+      portion: form.portion,
+      img: adminFormDraft.img || "",
+      tastes: form.tastes,
+      ingredients: form.ingredients,
+      available: form.available,
+      verified: form.verified,
+      verifiedAt: form.verified ? todayKey() : null,
+      updatedAt: stamp,
+      kcal: 400,
+      protein: 20,
+      fat: 12,
+      carb: 40
+    };
+    nextDishes.push(item);
+  } else {
+    const idx = dishes.findIndex((d) => d.id === Number(editId));
+    if (idx < 0) {
+      toast("菜品不存在，可能已被删除");
+      return false;
+    }
+    const prev = dishes[idx];
+    if (!canEditStall(prev.stall) || !canEditStall(form.stall)) {
+      toast("无权操作该摊位");
+      return false;
+    }
+    const ingredientsChanged = !ingredientsEqual(prev.ingredients, form.ingredients);
+    let verified = prev.verified;
+    let verifiedAt = prev.verifiedAt || null;
+
+    // 普通字段变更不改核验；主动开关才改；已核验后改配料则作废核验
+    if (ingredientsChanged && prev.verified) {
+      verified = false;
+      verifiedAt = null;
+      unverifiedByIngredients = true;
+    } else if (form.verified && !prev.verified) {
+      verified = true;
+      verifiedAt = todayKey();
+    } else if (!form.verified && prev.verified) {
+      verified = false;
+      verifiedAt = null;
+    }
+
+    nextDishes[idx] = Object.assign(cloneDish(prev), {
+      img: adminFormDraft.img || "",
+      name: form.name,
+      stall: Number(form.stall),
+      price: price,
+      portion: form.portion,
+      tastes: form.tastes,
+      ingredients: form.ingredients,
+      available: form.available,
+      verified: verified,
+      verifiedAt: verifiedAt,
+      updatedAt: stamp
+    });
+  }
+
+  try {
+    save(LS.dishes, nextDishes);
+  } catch {
+    toast("保存失败，请检查浏览器存储空间或选择较小的图片。");
+    return false;
+  }
+  dishes.splice(0, dishes.length, ...nextDishes);
+  adminFormDraft = null;
+  if (unverifiedByIngredients) {
+    toast("配料已变更，需重新核验后方可进入推荐");
+    setTimeout(() => toast("已保存，菜单将使用最新数据"), 1900);
+  } else {
+    toast("已保存，菜单将使用最新数据");
+  }
+  location.hash = "#admin";
+  return true;
+}
+
+function toggleDishAvailable(id) {
+  const idx = dishes.findIndex((d) => d.id === Number(id));
+  if (idx < 0) {
+    toast("菜品不存在，可能已被删除");
+    return false;
+  }
+  const d = dishes[idx];
+  if (!canEditStall(d.stall)) {
+    toast("无权操作该摊位");
+    return false;
+  }
+  const next = d.available === false;
+  dishes[idx] = Object.assign(cloneDish(d), {
+    available: next,
+    updatedAt: nowStamp()
+  });
+  saveDishes();
+  toast(next ? "已上架" : "已下架，该菜品不再进入推荐");
+  renderAdminList();
+  return true;
+}
+
+function toggleDishVerified(id) {
+  const idx = dishes.findIndex((d) => d.id === Number(id));
+  if (idx < 0) {
+    toast("菜品不存在，可能已被删除");
+    return false;
+  }
+  const d = dishes[idx];
+  if (!canEditStall(d.stall)) {
+    toast("无权操作该摊位");
+    return false;
+  }
+  const turnOn = !d.verified;
+  dishes[idx] = Object.assign(cloneDish(d), {
+    verified: turnOn,
+    verifiedAt: turnOn ? todayKey() : null,
+    updatedAt: nowStamp()
+  });
+  saveDishes();
+  toast("已保存，菜单将使用最新数据");
+  renderAdminList();
+  return true;
+}
+
+function renderAdminReports() {
+  if (needsAdminRolePick()) return renderAdminGate();
+  setTab("settings");
+  showTop(true);
+  ui.adminTab = "reports";
+  const sorted = reports.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  view.innerHTML =
+    adminHeader("reports") +
+    '<p class="desc">上报不会直接改菜单</p>' +
+    (sorted.length ? sorted.map((r) => {
+      const d = dishById(r.dishId);
+      const name = d ? d.name : ("菜品#" + r.dishId);
+      const stall = d && STALLS[d.stall] ? STALLS[d.stall].name : "";
+      const status = REPORT_STATUS_LABEL[r.status] || r.status;
+      const pending = r.status === "pending";
+      return '<div class="panel report-card" data-report-id="' + r.id + '">' +
+        '<div class="dish-name"><span>' + esc(name) + '</span><span class="status-pill status-' + esc(r.status) + '">' + esc(status) + "</span></div>" +
+        '<div class="meta">' + esc(stall) + " · 上报于 " + esc(r.createdAt) + "</div>" +
+        '<p class="report-desc">' + esc(r.description) + "</p>" +
+        (r.explanation ? '<p class="meta">处理说明：' + esc(r.explanation) + "</p>" : "") +
+        (pending && role.type === "admin"
+          ? '<div class="field" style="margin-top:10px"><label for="exp-' + r.id + '">处理说明</label>' +
+            '<textarea id="exp-' + r.id + '" rows="2" placeholder="说明处理结果">' + esc(r.explanation || "") + "</textarea></div>" +
+            '<div class="admin-toolbar">' +
+              '<button class="btn btn-soft" type="button" data-resolve="' + r.id + '" data-status="corrected">标记 Corrected</button>' +
+              '<button class="btn btn-ghost" type="button" data-resolve="' + r.id + '" data-status="nochange">No change required</button>' +
+            "</div>"
+          : (pending && role.type === "stallOwner"
+            ? '<p class="meta" style="margin-top:8px">仅管理员可处理报告状态。</p>'
+            : (r.resolvedAt ? '<div class="meta">处理于 ' + esc(r.resolvedAt) + "</div>" : ""))) +
+      "</div>";
+    }).join("") : '<div class="empty"><strong>暂无错误报告</strong>用户可在菜品详情页提交。</div>');
+}
+
+function submitDishReport(dishId) {
+  if (!isLoggedIn()) {
+    toast("请先在设置页模拟登录");
+    return false;
+  }
+  const desc = ($("#reportDesc") && $("#reportDesc").value || "").trim();
+  ui.reportDesc = desc;
+  if (!desc) {
+    toast("请填写错误描述");
+    return false;
+  }
+  if (!dishById(dishId)) {
+    toast("找不到这道菜");
+    return false;
+  }
+  reports.push({
+    id: nextReportId(),
+    dishId: Number(dishId),
+    description: desc,
+    status: "pending",
+    explanation: "",
+    createdAt: nowStamp(),
+    resolvedAt: null
+  });
+  persistReports();
+  ui.reportDesc = "";
+  toast("已提交错误报告");
+  renderDetail(dishId);
+  return true;
+}
+
+function resolveReport(reportId, status) {
+  if (role.type !== "admin") {
+    toast("仅管理员可处理报告");
+    return false;
+  }
+  const r = reports.find((item) => item.id === Number(reportId));
+  if (!r || r.status !== "pending") {
+    toast("报告不存在或已处理");
+    return false;
+  }
+  const expEl = $("#exp-" + r.id);
+  const explanation = (expEl && expEl.value || "").trim();
+  if (status === "corrected") {
+    const d = dishById(r.dishId);
+    if (!d || !d.updatedAt || String(d.updatedAt) < String(r.createdAt)) {
+      toast("请先更新菜品数据再标记已更正");
+      return false;
+    }
+  }
+  r.status = status;
+  r.explanation = explanation;
+  r.resolvedAt = nowStamp();
+  persistReports();
+  toast(status === "corrected" ? "已标记为 Corrected" : "已标记为 No change required");
+  renderAdminReports();
+  return true;
+}
+
 
 function todayKey() {
   const d = new Date();
@@ -202,7 +858,7 @@ function renderFavorites() {
     const d = dishById(id);
     const item = personal.feedback[id] || { mark: "", text: "" };
     const title = d ? '<a href="#dish/' + id + '"><strong>' + esc(d.name) + '</strong></a>' : '<strong>菜品 #' + id + ' 已不在菜单中</strong>';
-    const info = d ? esc(STALLS[d.stall].name) + ' · ' + (Number.isFinite(d.price) ? '¥' + d.price.toFixed(2) : '价格待确认') + ' · ' + esc(dishStatus(d)) : '原记录保留，可取消收藏或清除反馈。';
+    const info = d ? esc(STALLS[d.stall].name) + ' · ' + (Number.isFinite(d.price) ? formatMopAmount(d.price) : '价格待确认') + ' · ' + esc(dishStatus(d)) : '原记录保留，可取消收藏或清除反馈。';
     return '<article class="panel personal-record">' + title + '<p class="meta">' + info + '</p>' +
       '<p>' + (item.mark === 'like' ? '已点赞' : item.mark === 'not-interested' ? '不感兴趣' : '未标记') + '</p>' +
       (item.text ? '<p class="feedback-copy">' + esc(item.text) + '</p>' : '') +
@@ -221,14 +877,14 @@ function renderFavorites() {
 /* ---------- 推荐逻辑 ---------- */
 function visibleDishes(limit = 5) {
   const kw = ui.kw.trim();
-  const dishes = DISHES.filter(d =>
+  const dishes = DISHES.filter(d => servesDish(d) &&
     (!kw || d.name.includes(kw) || STALLS[d.stall].name.includes(kw)) &&
     (!ui.taste || d.tastes.includes(ui.taste)));
   const tastes = ui.selectedTastes.length ? ui.selectedTastes : prefs.tastes;
   if (limit === Infinity) {
     return rankDishes(dishes.filter(d =>
       (!prefs.budget || (Number.isFinite(d.price) && d.price >= 0 && d.price <= Number(prefs.budget))) &&
-      !prefs.excluded.some(ing => d.ingredients.includes(ing))), tastes, personal);
+      (!prefs.excluded.length || (ingredientsComplete(d) && !dishHasExcluded(d, prefs.excluded)))), tastes, personal);
   }
   return getRecommendation(dishes, {
     maxBudget: prefs.budget, excludeIngredients: prefs.excluded, preferredTastes: tastes
@@ -244,7 +900,7 @@ function menuNotice() {
 }
 
 function dishStatus(d) {
-  return (d.available === true ? "可售" : d.available === false ? "暂不可售" : "可售状态待确认") +
+  return (!servesDish(d) ? "摊位已停用" : d.available === true ? "可售" : d.available === false ? "暂不可售" : "可售状态待确认") +
     " · " + (d.verified === true ? "食材已核验" : "食材待核验");
 }
 
@@ -290,52 +946,58 @@ function weekSeries() {
 
 /* ---------- 页面渲染 ---------- */
 function renderHome(menu = false) {
-  setTab("home");
-  showTop(true);
-  const list = dayLogs();
-  const eaten = sumKcal(list);
-  const pct = goal ? Math.min(100, Math.round(eaten / goal * 100)) : 0;
-  const left = Math.max(0, goal - eaten);
-  const mg = macroGoals();
-  const pEaten = Math.round(sumMacro(list, "protein"));
-  const cEaten = Math.round(sumMacro(list, "carb"));
-  const fEaten = Math.round(sumMacro(list, "fat"));
-  const pLeft = Math.max(0, mg.protein - pEaten);
-  const cLeft = Math.max(0, mg.carb - cEaten);
-  const fLeft = Math.max(0, mg.fat - fEaten);
-  const dishes = visibleDishes(menu ? Infinity : 5);
-  const week = weekSeries();
+  if (menu) return renderMenu();
+  setTab("home"); showTop(true);
+  const recommended = getRecommendation(DISHES.filter(servesDish), { maxBudget: prefs.budget, excludeIngredients: prefs.excluded, preferredTastes: prefs.tastes }, personal).list;
+  view.innerHTML = '<section class="single-card"><h1>今天想吃什么？</h1><form id="single-form">'+
+    '<label for="mealQuery">预算、口味或忌口</label><textarea id="mealQuery" placeholder="15 澳门元以内，低脂，不要香菜">'+esc(ui.mealQuery || "")+'</textarea>'+
+    '<button class="btn">帮我配一餐</button><small>规则配餐 · 演示菜单</small></form></section>'+
+    mealResultHtml()+'<div class="section-head"><h2>今日菜品</h2><a href="#menu">查看全部</a></div>'+
+    '<div class="list">'+(recommended.map(dishCard).join("") || '<p>当前偏好下暂无推荐。可在菜单筛选中调整条件。</p>')+'</div>'+
+    '<a class="week-entry" href="#weekly"><strong>本周餐单</strong><span>安排一周三餐 ↗</span></a>';
+}
 
-  view.innerHTML = menuNotice() +
-    '<div class="week" role="list" aria-label="本周日期">' +
-      week.map((d) =>
-        '<button class="day-pill' + (((ui.day === "" && d.today) || ui.day === d.key) ? " on" : "") + '" type="button" data-day="' + d.key + '" aria-pressed="' + (((ui.day === "" && d.today) || ui.day === d.key) ? "true" : "false") + '">' +
-          '<span>' + d.label + '</span><span class="num">' + d.num + "</span></button>"
-      ).join("") +
+function mealResultHtml() {
+  if (!ui.mealRan) return "";
+  if (ui.mealError) {
+    return '<div class="meal-empty"><strong>暂无匹配套餐</strong>' + esc(ui.mealError) + (ui.recognized ? "<p>已识别 · " + esc(ui.recognized) + "</p>" : "") + "</div>";
+  }
+  const r = ui.mealResult;
+  if (!r || !r.ok) return "";
+  const tags = [];
+  if (r.parsed.budget != null) tags.push("预算 " + formatMopAmount(r.parsed.budget));
+  r.parsed.labels.forEach((l) => tags.push(l));
+  r.parsed.excluded.forEach((e) => tags.push("忌口 " + e));
+  return '<div class="meal-result">' +
+    '<h3>为你配好一餐 <small class="meta">规则配餐</small></h3>' +
+    (tags.length ? '<div class="meal-parsed">' + tags.map((t) => '<span class="tag">' + esc(t) + "</span>").join("") + "</div>" : "") +
+    '<div class="meal-summary">' +
+      "<span>套餐总价 <strong>" + formatMopAmount(r.total) + "</strong></span>" +
+      "<span>约 " + r.nutrition.kcal + " kcal</span>" +
+      "<span>P" + Math.round(r.nutrition.protein) + " g · C" + Math.round(r.nutrition.carb) + " g · F" + Math.round(r.nutrition.fat) + " g</span>" +
     "</div>" +
-    '<a class="cal-card" href="#stats">' +
-      '<div><div class="label">' + (isTodaySelected() ? '今日热量' : '当日热量') + '</div>' +
-      '<div class="nums">' + eaten + ' <span>/ ' + goal + ' kcal</span></div>' +
-      '<div class="hint">还剩约 ' + left + ' kcal · 点此看明细</div></div>' +
-      '<div class="ring" style="--p:' + pct + '"><span>' + pct + '%</span></div>' +
-    "</a>" +
-    '<div class="macros-row">' +
-      macroMini("p", pLeft, mg.protein, "蛋白质") +
-      macroMini("c", cLeft, mg.carb, "碳水") +
-      macroMini("f", fLeft, mg.fat, "脂肪") +
-    "</div>" +
+    r.dishes.map((d) =>
+      '<a class="meal-result-item" href="#dish/' + d.id + '">' +
+        '<img src="' + esc(dishImgSrc(d)) + '" alt="' + esc(d.name) + '">' +
+        '<div><div class="name">' + esc(d.name) + "</div>" +
+        '<div class="meta">' + esc(STALLS[d.stall].name) + " · " + formatMopAmount(d.price) +
+          (ingredientsComplete(d) ? "" : " · 食材待确认") + "</div></div></a>"
+    ).join("") +
+    '<div class="meal-reason-box"><strong>推荐理由</strong><br>' + esc(r.reason) + "</div>" +
+  "</div>";
+}
+
+function renderMenu() {
+  setTab("menu"); showTop(true);
+  const list = visibleDishes(Infinity);
+  view.innerHTML = '<h1 class="h1">菜单</h1>' +
     '<div class="search"><input id="kw" placeholder="搜菜名或摊位，例如白切鸡" value="' + esc(ui.kw) + '" aria-label="搜索菜名或摊位">' +
       '<button class="btn" id="doSearch" type="button">搜索</button></div>' +
-     '<p class="desc">标签可多选，匹配越多越靠前。预算与忌口始终生效。</p><button class="btn btn-soft" type="button" data-open-onboarding>搜索标签 / 分类选择</button><div class="chips" role="list">' +
+     '<p class="desc">标签可多选，匹配越多越靠前。预算与忌口始终生效。</p><button class="btn btn-soft" type="button" data-open-onboarding>筛选 · 口味与忌口</button><div class="chips" role="list">' +
       '<button class="chip' + (!(ui.selectedTastes || []).length ? " on" : "") + '" data-taste="" type="button">使用已保存偏好</button>' +
       TASTES.filter(t => DISHES.some(d => d.tastes.includes(t))).map((t) => '<button class="chip' + ((ui.selectedTastes || []).includes(t) ? " on" : "") + '" data-taste="' + esc(t) + '" type="button">' + esc(t) + "</button>").join("") +
     "</div>" +
-    '<div class="section-head"><h2>' + (menu ? '菜单浏览' : '今日推荐 · 最多 5 道') + '</h2><a href="#settings">调整偏好</a></div>' +
-    '<p class="desc"><a href="' + (menu ? '#home' : '#menu') + '">' + (menu ? '返回推荐' : '浏览全部匹配菜品') + '</a> · <a href="#favorites">收藏与反馈</a></p>' +
-    '<div class="list">' +
-      (dishes.length ? dishes.map(dishCard).join("") :
-        '<div class="empty"><strong>没有符合条件的菜</strong>' + (menu ? '请调整搜索条件或偏好。' : '仅推荐可售且食材已核验的菜品；请浏览菜单查看状态，或调整预算、忌口后重试。') + '</div>') +
-    "</div>";
+    '<div class="list">' + (list.map(dishCard).join("") || '<p>暂无匹配菜品</p>') + '</div>';
 }
 
 function macroMini(cls, left, goalVal, label) {
@@ -348,21 +1010,17 @@ function macroMini(cls, left, goalVal, label) {
 }
 
 function dishCard(d) {
-  const reason = d.reason;
-  return '<a class="card dish" href="#dish/' + d.id + '">' +
-    '<img src="' + STALLS[d.stall].img + '" alt="' + esc(d.name) + '">' +
+  const badges =
+    (!d.available ? '<span class="badge badge-off">暂不可售</span>' : "") +
+    (!ingredientsComplete(d) ? '<span class="badge badge-unverified">食材待确认</span>' : "");
+  return '<a class="card dish' + (d.available ? "" : " is-unavailable") + '" href="#dish/' + d.id + '">' +
+    '<div class="dish-media">' +
+      (badges ? '<div class="dish-badges">' + badges + "</div>" : "") +
+      '<img class="dish-thumb" src="' + esc(dishImgSrc(d)) + '" alt="' + esc(d.name) + '">' +
+    "</div>" +
     '<div class="dish-body">' +
-      '<div class="dish-name"><span>' + esc(d.name) + '</span><span class="price">¥' + d.price + "</span></div>" +
+      '<div class="dish-name"><span>' + esc(d.name) + '</span><span class="price">MOP ' + formatPrice(d.price) + "</span></div>" +
       '<div class="meta">' + esc(STALLS[d.stall].name) + " · " + esc(d.portion) + "</div>" +
-      '<div class="kcal-row"><span class="kcal-badge">+' + d.kcal + " kcal</span>" +
-        '<span class="macro-dots">' +
-          '<span class="dp">P' + d.protein + "</span>" +
-          '<span class="dc">C' + d.carb + "</span>" +
-          '<span class="df">F' + d.fat + "</span>" +
-        "</span></div>" +
-      '<p class="meta">' + esc(dishStatus(d)) + '</p>' +
-      '<div class="tags">' + d.tastes.slice(0, 3).map((t) => '<span class="tag">' + esc(t) + "</span>").join("") + "</div>" +
-      (reason ? '<div class="reason">' + esc(reason) + "</div>" : "") +
     "</div></a>";
 }
 
@@ -386,18 +1044,26 @@ function renderDetail(id) {
   const maxC = Math.round(d.carb * 2) || 1;
   const maxF = Math.round(d.fat * 2) || 1;
 
-  view.innerHTML = menuNotice() +
+  const verifyText = d.verifiedAt ? d.verifiedAt : "未核验";
+  const availText = !servesDish(d) ? "摊位已停用" : d.available ? "在售" : "暂不可售";
+
+  view.innerHTML =
     '<div class="detail-page">' +
       '<div class="detail-hero">' +
-        '<img src="' + STALLS[d.stall].img + '" alt="' + esc(d.name) + '">' +
+        '<img src="' + esc(dishImgSrc(d)) + '" alt="' + esc(d.name) + '">' +
         '<div class="veil"></div>' +
         '<a class="back-fab" href="#home" aria-label="返回首页">←</a>' +
       "</div>" +
       '<div class="detail-sheet">' +
         '<h1 class="detail-title">' + esc(d.name) + "</h1>" +
-        '<p class="detail-sub">' + esc(STALLS[d.stall].name) + " · " + esc(d.portion) + " · ¥" + d.price + "</p>" +
-        '<p class="meta">' + esc(dishStatus(d)) + '</p>' +
+        '<p class="detail-sub">' + esc(STALLS[d.stall].name) + " · " + esc(d.portion) + " · MOP " + formatPrice(d.price) + "</p>" +
+        '<p class="meta">演示菜单 · 模拟数据</p>' +
         '<div class="tags" style="margin-bottom:14px">' + d.tastes.map((t) => '<span class="tag">' + esc(t) + "</span>").join("") + "</div>" +
+        '<div class="panel detail-info">' +
+          '<div class="meta">配料：' + (ingredientsComplete(d) ? esc(d.ingredients.join("、")) : "食材待确认") + "</div>" +
+          '<div class="meta">是否可用：' + esc(availText) + "</div>" +
+          '<div class="meta">核验日期：' + esc(verifyText) + "</div>" +
+        "</div>" +
         '<div class="nutri-card">' +
           '<div class="ring-light" style="--p:' + ringPct + '"><div class="inner"><b>' + kcal + "</b><small>kcal</small></div></div>" +
           '<div class="nutri-side">' +
@@ -407,8 +1073,7 @@ function renderDetail(id) {
             barRow("脂肪", fat, maxF) +
           "</div>" +
         "</div>" +
-        '<div class="panel"><div class="meta">食材：' + esc(d.ingredients.join("、")) + "</div>" +
-          '<div class="reason" style="margin-top:6px">热量按常见份量估算，未做实验室检测。</div></div>' +
+        '<div class="panel"><div class="reason">热量按常见份量估算，未做实验室检测。</div></div>' +
         '<div class="stepper">' +
           '<button type="button" id="minus" aria-label="减少份量">−</button>' +
           '<div class="grow">' + portionLabel(factor) + "</div>" +
@@ -418,9 +1083,18 @@ function renderDetail(id) {
           '<button class="chip' + (ui.meal === m.id ? " on" : "") + '" data-meal="' + m.id + '" type="button">' + m.name + "</button>"
         ).join("") + "</div>" +
         '<button class="btn btn-block" id="addLog" type="button">记入今日' + mealName(ui.meal) + "</button>" +
-        personalPanel(d) +
+        '<div class="panel report-box">' +
+          '<strong>报告菜单错误</strong>' +
+          '<p class="meta" style="margin:6px 0 10px">当前菜品：' + esc(d.name) + " · " + esc(STALLS[d.stall].name) + "</p>" +
+          (isLoggedIn()
+            ? '<div class="field"><label for="reportDesc">错误描述</label>' +
+              '<textarea id="reportDesc" rows="3" placeholder="例如：价格已涨到 MOP 22 / 配料少了花生">' + esc(ui.reportDesc) + "</textarea></div>" +
+              '<button class="btn btn-ghost btn-block" id="submitReport" type="button">提交错误报告</button>'
+            : '<p class="meta">请先在设置页模拟登录后再上报。</p>') +
+        "</div>" +
       "</div>" +
     "</div>";
+  view.innerHTML += personalPanel(d);
 }
 
 function barRow(label, val, max) {
@@ -457,7 +1131,7 @@ function renderStats() {
   }).join("");
 
   view.innerHTML =
-    '<h1 class="h1">今日统计</h1><p class="desc">' + todayKey() + " · 只统计你记入的菜</p>" +
+    '<h1 class="h1">营养记录</h1><a class="btn btn-soft" href="#ai">AI 录入</a><p class="desc">' + todayKey() + " · 只统计你记入的菜</p>" +
     '<section class="stat-hero">' +
       '<div class="top-line"><b>' + eaten + '</b><span>目标 ' + goal + " kcal</span></div>" +
       '<div class="progress"><i style="--p:' + pct + '%"></i></div>' +
@@ -471,7 +1145,7 @@ function renderStats() {
           return '<div class="col"><div class="bar' + (d.today ? " on" : "") + '" style="height:' + h + 'px" title="' + d.kcal + ' kcal"></div><span>' + d.label + "</span></div>";
         }).join("") +
       "</div></div>" +
-    groups +
+    '<p class="panel">今日已记入 · 蛋白质 ' + sumMacro(list,'protein') + ' g · 碳水 ' + sumMacro(list,'carb') + ' g · 脂肪 ' + sumMacro(list,'fat') + ' g</p>' + groups +
     (list.length ? '<button class="btn btn-ghost btn-block" id="clearToday" type="button">清空今日记录</button>' : "");
 }
 
@@ -529,10 +1203,10 @@ function renderSettings() {
   setTab("settings");
   showTop(true);
   view.innerHTML =
-    '<h1 class="h1">设置</h1><button class="btn btn-soft" type="button" data-open-onboarding>调整我的偏好</button><p class="desc">修改后请点击保存。口味影响排序，忌口和预算过滤菜品；热量目标仅保存在本机。</p>' +
+    '<h1 class="h1">设置</h1><a class="btn btn-block" href="#admin">进入菜单管理</a><button class="btn btn-soft" type="button" data-open-onboarding>调整我的偏好</button><p class="desc">修改后请点击保存。口味影响排序，忌口和预算过滤菜品；热量目标仅保存在本机。</p>' +
     '<div class="setting-block"><div class="field"><label for="goal">每日热量目标（kcal）</label>' +
       '<input id="goal" type="number" min="800" max="4000" value="' + esc(goal) + '"></div>' +
-      '<div class="field"><label for="budget">单份预算上限（元，可空）</label>' +
+      '<div class="field"><label for="budget">单份预算上限（MOP，可空）</label>' +
       '<input id="budget" type="number" min="1" max="999" placeholder="不限制" value="' + esc(prefs.budget) + '"></div>' +
       '<button class="btn btn-block" id="saveGoal" type="button">保存偏好与目标</button></div>' +
     '<div class="setting-block"><strong>喜欢的口味</strong><div class="chips">' +
@@ -551,6 +1225,19 @@ let currentDish = null;
 let routeRequest = 0;
 
 async function route() {
+  const ticket = mealLoading.start();
+  try {
+    await renderRoute();
+    const images = Array.from(view.querySelectorAll("img[src]")).filter(img => img.getBoundingClientRect().top < innerHeight);
+    await Promise.all(images.map(img => img.decode()));
+    mealLoading.finish(ticket, !!menuError);
+  } catch (error) {
+    mealLoading.finish(ticket, true);
+    console.error(error);
+  }
+}
+
+async function renderRoute() {
   const request = ++routeRequest;
   const [menu, records] = await Promise.allSettled([MenuApi.read(), readPersonal()]);
   if (request !== routeRequest || records.value !== true) return;
@@ -583,6 +1270,35 @@ async function route() {
     return;
   }
   currentDish = null;
+  if (hash === "weekly") {
+  setTab("home");
+  showTop(false);
+  return Weekly.open();
+}
+  if (hash === "admin" || hash === "admin/") {
+    adminFormDraft = null;
+    return renderAdminList();
+  }
+  if (hash === "admin/stalls") return renderStallManager();
+  if (hash === "admin/reports") {
+    adminFormDraft = null;
+    return renderAdminReports();
+  }
+  if (hash === "admin/new") {
+    if (!adminFormDraft || adminFormDraft.id != null) {
+      adminFormDraft = null;
+    }
+    return renderAdminForm("new");
+  }
+  if (hash.startsWith("admin/edit/")) {
+    const id = Number(hash.split("/")[2]);
+    if (!adminFormDraft || adminFormDraft.id !== id) {
+      adminFormDraft = null;
+    }
+    return renderAdminForm(id);
+  }
+
+  adminFormDraft = null;
   if (hash === "favorites") return renderFavorites();
   if (hash === "menu") return renderHome(true);
   if (hash === "stats") return renderStats();
@@ -624,6 +1340,127 @@ document.body.addEventListener("click", async (e) => {
   if (e.target.closest("#refreshMenu")) { await route(); return; }
   if (e.target.closest("#startPersonalDemo")) { setDemo(true); return; }
   if (e.target.closest("#stopPersonalDemo")) { setDemo(false); return; }
+  const roleBtn = e.target.closest("[data-role]");
+  if (roleBtn) {
+    const type = roleBtn.dataset.role;
+    if (type === "admin") role = { type: "admin", stall: 0 };
+    else if (type === "stallOwner") role = { type: "stallOwner", stall: Number(roleBtn.dataset.rolestall || 0) };
+    else role = { type: "user", stall: 0 };
+    ui.forceRolePick = false;
+    ui.adminFilterStall = "";
+    ui.adminStatus = "all";
+    persistRole();
+    toast("已切换为" + roleLabel());
+    if ((location.hash || "").slice(1).startsWith("admin")) {
+      location.hash = "#admin";
+      renderAdminList();
+    } else {
+      route();
+    }
+    return;
+  }
+
+  const formTaste = e.target.closest("[data-form-taste]");
+  if (formTaste) {
+    const t = formTaste.dataset.formTaste;
+    if (ui.formTastes.includes(t)) ui.formTastes = ui.formTastes.filter((x) => x !== t);
+    else ui.formTastes = ui.formTastes.concat(t);
+    if (adminFormDraft) {
+      const live = readAdminForm();
+      adminFormDraft = Object.assign({}, adminFormDraft, live, {
+        price: live.priceRaw,
+        tastes: ui.formTastes.slice()
+      });
+    }
+    const hash = (location.hash || "").slice(1);
+    if (hash === "admin/new") renderAdminForm("new");
+    else if (hash.startsWith("admin/edit/")) renderAdminForm(Number(hash.split("/")[2]));
+    return;
+  }
+
+  const stallToggle = e.target.closest("[data-stall-active]");
+  if (stallToggle) {
+    if (role.type !== "admin" || needsAdminRolePick()) return;
+    const index = Number(stallToggle.dataset.stallActive);
+    if (!STALLS[index]) return;
+    const active = activeStall(index);
+    if (active && !window.confirm("停用「" + STALLS[index].name + "」？该摊位的菜品将退出学生菜单和新配餐，恢复营业后重新显示。")) return;
+    storeStalls(STALLS.map((stall, i) => i === index ? {...stall, active: !active} : stall));
+    return;
+  }
+  const adminStall = e.target.closest("[data-admin-stall]");
+  if (adminStall) {
+    ui.adminFilterStall = adminStall.dataset.adminStall;
+    renderAdminList();
+    return;
+  }
+
+  const adminEdit = e.target.closest("[data-admin-edit]");
+  if (adminEdit) {
+    if (adminEdit.disabled) return;
+    const id = Number(adminEdit.dataset.adminEdit);
+    const d = dishById(id);
+    if (!d) { toast("菜品不存在，可能已被删除"); return; }
+    if (!canEditStall(d.stall)) { toast("无权操作该摊位"); return; }
+    adminFormDraft = null;
+    location.hash = "#admin/edit/" + id;
+    return;
+  }
+
+  const toggleAvail = e.target.closest("[data-toggle-avail]");
+  if (toggleAvail) {
+    if (toggleAvail.disabled) return;
+    toggleDishAvailable(toggleAvail.dataset.toggleAvail);
+    return;
+  }
+
+  const toggleVerify = e.target.closest("[data-toggle-verify]");
+  if (toggleVerify) {
+    if (toggleVerify.disabled) return;
+    toggleDishVerified(toggleVerify.dataset.toggleVerify);
+    return;
+  }
+
+  const resolveBtn = e.target.closest("[data-resolve]");
+  if (resolveBtn) {
+    resolveReport(resolveBtn.dataset.resolve, resolveBtn.dataset.status);
+    return;
+  }
+
+  if (e.target.id === "switchRole") {
+    ui.forceRolePick = true;
+    adminFormDraft = null;
+    renderAdminGate();
+    return;
+  }
+  const statusFilter = e.target.closest("[data-admin-status]");
+  if (statusFilter) {
+    ui.adminStatus = statusFilter.dataset.adminStatus;
+    renderAdminList();
+    return;
+  }
+  if (e.target.id === "adminNew") {
+    if (needsAdminRolePick()) { toast("请先选择商家或管理员角色"); return; }
+    adminFormDraft = null;
+    location.hash = "#admin/new";
+    return;
+  }
+  if (e.target.id === "saveDish") {
+    const hash = (location.hash || "").slice(1);
+    if (hash === "admin/new") saveAdminDish("new");
+    else if (hash.startsWith("admin/edit/")) saveAdminDish(Number(hash.split("/")[2]));
+    return;
+  }
+  if (e.target.id === "cancelDish") {
+    adminFormDraft = null;
+    location.hash = "#admin";
+    return;
+  }
+  if (e.target.id === "submitReport") {
+    const id = Number((location.hash || "").split("/")[1]);
+    submitDishReport(id);
+    return;
+  }
   const actionButton = e.target.closest("[data-personal]");
   if (actionButton) {
     const id = Number(actionButton.dataset.id);
@@ -778,3 +1615,13 @@ applyTheme(load(LS.theme, "warm"));
 if (!location.hash) location.hash = "#home";
 else route();
 
+document.body.addEventListener("submit", e => {
+  if (e.target.id !== "single-form") return;
+  e.preventDefault();
+  ui.mealQuery = $("#mealQuery").value.trim();
+  const result = recommendMealPlan(dishes.filter(servesDish),ui.mealQuery,prefs);
+  ui.mealRan=true; ui.mealResult=result; ui.mealError=result.error || "";
+  const r=result.parsed;
+  ui.recognized=[r.budget!=null && "整餐预算 "+formatMopAmount(r.budget),...r.labels,...r.excluded.map(i=>"避开"+i)].filter(Boolean).join(" · ");
+  renderHome();
+});

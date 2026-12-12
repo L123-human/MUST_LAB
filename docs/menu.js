@@ -31,5 +31,15 @@ const MenuApi = (() => {
     stalls: STALLS,
     dishes: DISHES.map(dish => ({ ...dish, available: dish.id !== 12, verified: dish.id !== 11 }))
   });
-  return { async read() { return JSON.parse(sample); } };
+  return { async read() { const menu = JSON.parse(sample);
+    try {
+      const stalls = JSON.parse(localStorage.getItem("canteen_stalls"));
+      if (Array.isArray(stalls) && stalls.length >= menu.stalls.length &&
+          stalls.every(s => s && typeof s.name === "string" && s.name.trim())) {
+        menu.stalls = stalls;
+      }
+      const saved = JSON.parse(localStorage.getItem("canteen_dishes"));
+      if (Array.isArray(saved) && saved.length && saved.every(d => d && Number.isInteger(d.id) && menu.stalls[d.stall] && Array.isArray(d.ingredients) && Array.isArray(d.tastes))) menu.dishes = saved;
+    } catch { /* Browser storage is optional for the demo menu. */ }
+    return menu; } };
 })();
