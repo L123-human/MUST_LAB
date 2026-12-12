@@ -1165,3 +1165,17 @@ html[data-theme="health"] .ring-light::after { background: rgba(50, 90, 10, 0.4)
 }
 .admin-tabs a[aria-current="page"] { border-color: var(--accent); color: var(--accent); font-weight: 800; }
 .admin-list-heading h2 { margin: 0; font-size: 1.15rem; }
+
+#nutritionEditor { min-width: 0; border: 1px solid #ced7c9; border-radius: 12px; padding: 16px; }
+#nutFields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 10px; }
+#nutFields p { grid-column: 1 / -1; }
+#nutFields label { display: grid; gap: 4px; }
+#nutFields input { width: 100%; min-width: 0; box-sizing: border-box; }
+#nutFields:not(:empty) { margin-top: 12px; }
+
+.recipe-editor { min-width: 0; border: 1px solid #ced7c9; border-radius: 12px; padding: 16px; }
+#recipeRows { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,145px),1fr)); gap: 10px; }
+#recipeRows label, .recipe-editor > label { display: grid; gap: 4px; min-width: 0; }
+#recipeNames { width: 100%; box-sizing: border-box; }
+.recipe-editor input { width: 100%; min-width: 0; box-sizing: border-box; }
+.recipe-editor > label { max-width: 15rem; margin-top: 12px; }

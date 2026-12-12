@@ -334,6 +334,197 @@ function renderAdminList() {
     "</div>";
 }
 
+// Common ingredients, per 100 g edible portion. Rounded USDA FoodData Central
+// reference values; the entry's preparation state must match the weighed food.
+const foodReference = {
+  "米饭": [130, 2.7, 28.2, 0.3],
+  "牛肉":[176,20,0,10], // USDA SR Legacy 174030: raw ground beef, 90% lean.
+  "番茄":[18,0.9,3.9,0.2], "生鸡蛋":[143,12.6,0.7,9.5],
+  "西红柿":[18,0.9,3.9,0.2], "鸡蛋":[143,12.6,0.7,9.5],
+  "干意面":[371,13,74.7,1.5], "熟白米饭":[130,2.7,28.2,0.3],
+  "食用油":[884,0,0,100], "生去皮鸡胸肉":[120,22.5,0,2.6]
+};
+const nutrientNames = {kcal:"热量 (kcal)",protein:"蛋白质 (g)",carb:"碳水 (g)",fat:"脂肪 (g)"};
+
+function nutritionLabel(row) {
+  if (!Number.isFinite(row.kcal)) return "营养待补充";
+  const labels = {manual:"商家提供",recipe:"按配方估算",ai:"AI 估算",pending:"营养待补充"};
+  return labels[row.nutritionSource] || "原菜单估算";
+}
+
+function kcalText(row, factor = 1) {
+  if (!Number.isFinite(row.kcal)) return "营养待补充";
+  const range = row.kcalRange;
+  if (row.nutritionSource === "ai" && Array.isArray(range))
+    return "AI 估算 " + Math.round(range[0]*factor) + "–" + Math.round(range[1]*factor) + " kcal";
+  return Math.round(row.kcal*factor) + " kcal";
+}
+
+function ingredientNames(text) {
+  return [...new Set(text.split(/[；;，,、\n]+/).map(name => name.trim()).filter(Boolean))];
+}
+
+function recipeRows() {
+  return Array.from($("#recipeRows").children, row => ({
+    name: row.dataset.name,
+    grams: row.querySelector("[data-grams]").value
+  })).filter(row => row.name || row.grams !== "");
+}
+
+function perServingRecipe(rows, servings) {
+  const weights = Object.create(null);
+  const totals = [0,0,0,0];
+  let complete = rows.length > 0;
+  const missing = [];
+  if (!Number.isSafeInteger(servings) || servings < 1) throw Error("请填写整锅能做的份数（正整数）");
+  for (const {name, grams} of rows) {
+    if (!name) throw Error("请为已填重量的食材补上名称");
+    if (Object.hasOwn(weights,name)) throw Error("「"+name+"」出现两次，请合并为一行");
+    const amount = grams === "" ? null : Number(grams);
+    if (amount !== null && !(amount > 0 && amount < 1e7)) throw Error("请检查「"+name+"」的克数");
+    weights[name] = amount;
+    if (!Object.hasOwn(foodReference,name)) missing.push(name);
+    if (amount === null || !Object.hasOwn(foodReference,name)) complete = false;
+    else foodReference[name].forEach((n,i)=>totals[i]+=n*amount/100);
+  }
+  const values = Object.fromEntries(Object.keys(nutrientNames).map((k,i)=>[k,complete ? Math.round(totals[i]/servings*10)/10 : null]));
+  return {weights, complete, missing, values};
+}
+
+function setupNutritionForm(draft) {
+  const box = $("#nutritionEditor");
+  const keys = Object.keys(nutrientNames);
+  const source = draft.nutritionSource || (Number.isFinite(draft.kcal) ? "legacy" : "pending");
+  box.innerHTML = '<legend>每份营养（选填）</legend><label>数据来源 <select id="nutMethod"></select></label>' +
+    '<div id="nutFields"></div><p class="meta" id="nutNotice" role="status"></p>';
+  const method = $("#nutMethod"), fields = $("#nutFields"), notice = $("#nutNotice");
+  const methods = {pending:"暂不填写",manual:"商家提供每份数据",recipe:"按整锅用量计算",ai:"AI 估算常见份量"};
+  if (source === "legacy") methods.legacy = "沿用原菜单估算";
+  Object.entries(methods).forEach(([value,label])=>method.add(new Option(label,value)));
+  method.value = source === "pending" ? "recipe" : source;
+  const rowsBox = $("#recipeRows");
+  const servingsBox = $("#nutServings");
+  servingsBox.value = draft.recipeServings || 1;
+  const list = $("#recipeNames");
+  list.value = (draft.ingredients || []).join("、");
+  const weights = new Map(Object.entries(draft.recipeWeights || {}));
+  function syncRows() {
+    for (const row of recipeRows()) weights.set(row.name, row.grams);
+    const names = ingredientNames(list.value);
+    rowsBox.replaceChildren(...names.map(name => {
+      const label = document.createElement("label");
+      label.dataset.name = name;
+      label.textContent = name + "（克）";
+      const input = document.createElement("input");
+      input.type = "number";
+      input.min = "0";
+      input.step = "any";
+      input.inputMode = "decimal";
+      input.placeholder = "整锅克数（选填）";
+      input.dataset.grams = "";
+      input.value = weights.get(name) ?? "";
+      label.append(input);
+      return label;
+    }));
+    $("#recipeCount").textContent = names.length ? "共 " + names.length + " 种食材" : "";
+  }
+  syncRows();
+  function updateWeights() {
+  syncRows();
+  recipeChanged();
+}
+
+for (const eventName of ["input", "compositionend", "change", "blur"]) {
+  list.addEventListener(eventName, updateWeights);
+}
+  let ai = null, signature = "";
+  const ingredients = () => recipeRows().filter(row=>row.name).map(row=>row.name);
+  const inputs = () => JSON.stringify([$("#fName").value.trim(),$("#fPortion").value.trim()+"；整锅分 "+servingsBox.value+" 份",recipeRows().filter(row=>row.name).map(row=>row.name+(row.grams ? "（整锅 "+row.grams+" 克）" : ""))]);
+  if (source === "ai") { ai = draft; signature = inputs(); }
+  const manualValues = source === "manual" ? {...draft} : {};
+  function preview() {
+    try {
+      const {complete,missing,values} = perServingRecipe(recipeRows(),servingsBox.valueAsNumber);
+      if (complete) {
+        notice.textContent = "每份约 "+values.kcal+" kcal · 蛋白质 "+values.protein+" g · 碳水 "+values.carb+" g · 脂肪 "+values.fat+" g"+
+          (ingredients().includes("牛肉") ? "。牛肉按生牛肉末（约九成瘦）估算。" : "");
+      } else {
+        notice.textContent = (missing.length ? "参考表暂无「"+missing.join("、")+"」。" : "填齐食材克数后会自动换算。")+
+          "可先保存为营养待补充，或选择 AI 估算。";
+      }
+    } catch (error) { notice.textContent = error.message; }
+  }
+  function recipeChanged() {
+    if (method.value === "recipe") preview();
+    if (method.value === "ai") draw();
+  }
+  function draw() {
+    fields.replaceChildren();
+    notice.textContent = "";
+    if (method.value === "manual") {
+      keys.forEach(key=>{
+        const label = document.createElement("label");
+        label.textContent = nutrientNames[key];
+        const input = document.createElement("input");
+        input.type = "number"; input.step = "any"; input.min = "0"; input.dataset.key = key;
+        input.value = manualValues[key] ?? "";
+        label.append(input); fields.append(label);
+      });
+    } else if (method.value === "recipe") {
+      preview();
+    } else if (method.value === "ai") {
+      fields.innerHTML = '<button type="button" class="btn btn-soft">请求 AI 估算</button>';
+      const button = fields.firstChild;
+      notice.textContent = ai && signature === inputs() ? kcalText({...ai,nutritionSource:"ai"}) : "将发送菜名、份量和配料。估算范围取决于实际用量。";
+      button.onclick = async () => {
+        if (window.sharedMenuMode !== "admin") { notice.textContent = "请在服务电脑打开 Admin 地址使用 AI，也可选择暂不填写。"; return; }
+        const snapshot = inputs();
+        if (!ingredients().length) { notice.textContent = "请先填写配料"; return; }
+        button.disabled = true;
+        notice.textContent = "正在估算…";
+        try {
+          const response = await fetch("/api/nutrition-estimate",{method:"POST",headers:{"Content-Type":"application/json"},body:snapshot});
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || "估算失败");
+          if (button.isConnected && snapshot === inputs()) {
+            ai = result; signature = snapshot;
+            notice.textContent = kcalText({...result,nutritionSource:"ai"}) + "；蛋白质 "+result.protein+" g，碳水 "+result.carb+" g，脂肪 "+result.fat+" g。确认后点击保存。";
+          }
+        } catch (e) { notice.textContent = e.message + "。可选择暂不填写并保存。"; }
+        finally { button.disabled = false; }
+      };
+    }
+  }
+  fields.oninput = event => {
+    if (event.target.dataset.key) manualValues[event.target.dataset.key] = event.target.value;
+  };
+  rowsBox.oninput = servingsBox.oninput = recipeChanged;
+  method.onchange = draw;
+  for (const id of ["#fPortion","#fName"]) $(id).addEventListener("input",()=>{
+    if (method.value === "ai") draw();
+  });
+  draw();
+  box.readNutrition = () => {
+    const recipe = perServingRecipe(recipeRows(),servingsBox.valueAsNumber);
+    const result = {nutritionSource:method.value,kcalRange:null,recipeWeights:recipe.weights,recipeServings:servingsBox.valueAsNumber};
+    keys.forEach(key=>result[key]=null);
+    if (method.value === "legacy") { keys.forEach(key=>result[key]=draft[key]); delete result.nutritionSource; return result; }
+    if (method.value === "manual") {
+      fields.querySelectorAll("input").forEach(i=>{
+        if (!i.value || !Number.isFinite(i.valueAsNumber) || i.valueAsNumber < 0 || i.valueAsNumber >= 1e9) throw Error("请填写四项有效的每份营养值，或选择暂不填写");
+        result[i.dataset.key] = i.valueAsNumber;
+      });
+    } else if (method.value === "recipe") {
+      Object.assign(result,recipe.values);
+      if (!recipe.complete) result.nutritionSource = "pending";
+    } else if (method.value === "ai") {
+      if (!ai || signature !== inputs()) throw Error("请先请求并查看 AI 估算，或选择暂不填写");
+      keys.forEach(key=>result[key]=ai[key]); result.kcalRange=ai.kcalRange;
+    }
+    return result;
+  };
+}
+
 function emptyDishDraft(stallIdx) {
   return {
     id: null,
@@ -347,10 +538,7 @@ function emptyDishDraft(stallIdx) {
     available: true,
     verified: false,
     verifiedAt: null,
-    kcal: 400,
-    protein: 20,
-    fat: 12,
-    carb: 40
+    kcal: null, protein: null, fat: null, carb: null
   };
 }
 
@@ -413,15 +601,22 @@ function renderAdminForm(editId) {
           '<button class="chip' + (ui.formTastes.includes(t) ? " on" : "") + '" type="button" data-form-taste="' + esc(t) + '">' + esc(t) + "</button>"
         ).join("") +
       "</div></div>" +
-      '<div class="field"><label for="fIngredients">配料（逗号分隔）</label>' +
-        '<input id="fIngredients" value="' + esc((draft.ingredients || []).join("，")) + '" placeholder="猪肉，辣椒，蒜"></div>' +
+      '<fieldset class="field recipe-editor"><legend>整锅配方</legend>' +
+        '<label for="recipeNames">整锅食材清单</label><textarea id="recipeNames" rows="2" placeholder="例如：牛肉；西红柿；鸡蛋"></textarea><small>用逗号、分号、顿号或换行分开，下面会自动生成用量框。</small><p id="recipeCount" role="status"></p><div id="recipeRows"></div>' +
+        '<label>这锅能做几份？<input type="number" min="1" step="1" id="nutServings"></label></fieldset>' +
+      '<fieldset id="nutritionEditor" class="field"></fieldset>' +
       '<div class="switch-row">' +
         '<label class="switch-lab"><input type="checkbox" id="fAvailable"' + (draft.available !== false ? " checked" : "") + "> 可用（在售）</label>" +
         '<label class="switch-lab"><input type="checkbox" id="fVerified"' + (draft.verified ? " checked" : "") + "> 已核验</label>" +
       "</div>" +
+      '<label class="field">核验日期（勾选已核验后可改）<input type="date" id="fVerifiedAt" max="' + todayKey() + '" value="' + esc(draft.verifiedAt || todayKey()) + '"' + (draft.verified ? "" : " disabled") + '></label>' +
       '<button class="btn btn-block" id="saveDish" type="button">保存</button>' +
       '<button class="btn btn-ghost btn-block" id="cancelDish" type="button" style="margin-top:8px">取消</button>' +
     "</div>";
+    $("#fVerified").onchange = () => {
+    $("#fVerifiedAt").disabled = !$("#fVerified").checked;
+  };
+  setupNutritionForm(draft);
   $("#fPhoto").addEventListener("change", async event => {
     const input = event.currentTarget;
     const file = input.files[0];
@@ -475,7 +670,7 @@ function readAdminForm() {
     priceRaw: ($("#fPrice") && $("#fPrice").value || "").trim(),
     portion: ($("#fPortion") && $("#fPortion").value || "").trim() || "中份",
     tastes: ui.formTastes.slice(),
-    ingredients: parseIngredientInput($("#fIngredients") && $("#fIngredients").value),
+    ingredients: recipeRows().map(row=>row.name).filter(Boolean),
     available: !!($("#fAvailable") && $("#fAvailable").checked),
     verified: !!($("#fVerified") && $("#fVerified").checked)
   };
@@ -484,6 +679,11 @@ function readAdminForm() {
 async function saveAdminDish(editId) {
   const isNew = editId == null || editId === "new";
   const form = readAdminForm();
+  const dateInput = $("#fVerifiedAt");
+  if (form.verified && (!dateInput.value || !dateInput.reportValidity())) {
+    toast("请填写有效的核验日期，最晚可选今天");
+    return false;
+  }
   if (!form.name || form.priceRaw === "" || form.stall === "" || form.stall == null || Number.isNaN(Number(form.stall))) {
     toast("请填写菜名、摊位和价格");
     return false;
@@ -507,6 +707,8 @@ async function saveAdminDish(editId) {
     return false;
   }
 
+  let nutrition;
+  try { nutrition = $("#nutritionEditor").readNutrition(); } catch (error) { toast(error.message); return false; }
   const nextDishes = dishes.slice();
   const stamp = nowStamp();
   let unverifiedByIngredients = false;
@@ -522,12 +724,9 @@ async function saveAdminDish(editId) {
       ingredients: form.ingredients,
       available: form.available,
       verified: form.verified,
-      verifiedAt: form.verified ? todayKey() : null,
+      verifiedAt: form.verified ? dateInput.value : null,
       updatedAt: stamp,
-      kcal: 400,
-      protein: 20,
-      fat: 12,
-      carb: 40
+      ...nutrition
     };
     nextDishes.push(item);
   } else {
@@ -550,15 +749,15 @@ async function saveAdminDish(editId) {
       verified = false;
       verifiedAt = null;
       unverifiedByIngredients = true;
-    } else if (form.verified && !prev.verified) {
+    	} else if (form.verified)  {
       verified = true;
-      verifiedAt = todayKey();
+      verifiedAt = dateInput.value;
     } else if (!form.verified && prev.verified) {
       verified = false;
       verifiedAt = null;
     }
 
-    nextDishes[idx] = Object.assign(cloneDish(prev), {
+    nextDishes[idx] = Object.assign(cloneDish(prev), nutrition, {
       img: adminFormDraft.img || "",
       name: form.name,
       stall: Number(form.stall),
@@ -1026,8 +1225,8 @@ function homeRecommendationHtml() {
     options = {
       strategies: ["taste", "nutrition_gap"],
       ctx: { remaining: {
-        kcal: Math.max(0, goal - sumKcal(today)),
-        protein: Math.max(0, macroGoals().protein - sumMacro(today, "protein"))
+        kcal: today.some(item=>item.kcal === null) ? null : Math.max(0, goal - sumKcal(today)),
+        protein: today.some(item=>item.protein === null) ? null : Math.max(0, macroGoals().protein - sumMacro(today, "protein"))
       } }
     };
   }
@@ -1062,8 +1261,8 @@ function mealResultHtml() {
     (tags.length ? '<div class="meal-parsed">' + tags.map((t) => '<span class="tag">' + esc(t) + "</span>").join("") + "</div>" : "") +
     '<div class="meal-summary">' +
       "<span>套餐总价 <strong>" + formatMopAmount(r.total) + "</strong></span>" +
-      "<span>约 " + r.nutrition.kcal + " kcal</span>" +
-      "<span>P" + Math.round(r.nutrition.protein) + " g · C" + Math.round(r.nutrition.carb) + " g · F" + Math.round(r.nutrition.fat) + " g</span>" +
+      (r.dishes.some(d=>!Number.isFinite(d.kcal)) ? "<span>套餐营养待补充</span>" : "<span>约 " + r.nutrition.kcal + " kcal</span>" +
+      "<span>P" + Math.round(r.nutrition.protein) + " g · C" + Math.round(r.nutrition.carb) + " g · F" + Math.round(r.nutrition.fat) + " g</span>") +
     "</div>" +
     r.dishes.map((d) =>
       '<a class="meal-result-item" href="#dish/' + d.id + '">' +
@@ -1153,16 +1352,16 @@ function renderDetail(id) {
           '<div class="meta">是否可用：' + esc(availText) + "</div>" +
           '<div class="meta">核验日期：' + esc(verifyText) + "</div>" +
         "</div>" +
-        '<div class="nutri-card">' +
-          '<div class="ring-light" style="--p:' + ringPct + '"><div class="inner"><b>' + kcal + "</b><small>kcal</small></div></div>" +
+        (Number.isFinite(d.kcal) ? '<div class="nutri-card">' +
+          '<div class="ring-light" style="--p:' + ringPct + '"><div class="inner"><b>' + (d.nutritionSource === "ai" ? "≈" : "") + kcal + "</b><small>kcal</small></div></div>" +
           '<div class="nutri-side">' +
             '<div class="unit">当前份量估算</div><div class="big">' + portionLabel(factor) + "</div>" +
             barRow("蛋白质", protein, maxP) +
             barRow("碳水", carb, maxC) +
             barRow("脂肪", fat, maxF) +
           "</div>" +
-        "</div>" +
-        '<div class="panel"><div class="reason">热量按常见份量估算，未做实验室检测。</div></div>' +
+        "</div>" : "") +
+        '<p class="panel">' + nutritionLabel(d) + (d.nutritionSource === "ai" ? " · " + kcalText(d,factor) + "，按常见份量估算，实际用油量会影响结果。" : "") + "</p>" +
         '<div class="stepper">' +
           '<button type="button" id="minus" aria-label="减少份量">−</button>' +
           '<div class="grow">' + portionLabel(factor) + "</div>" +
@@ -1203,6 +1402,7 @@ function renderStats() {
   setTab("stats");
   showTop(true);
   const list = todayLogs();
+  const pending = list.filter(row=>!Number.isFinite(row.kcal)).length;
   const eaten = sumKcal(list);
   const pct = goal ? Math.min(100, Math.round(eaten / goal * 100)) : 0;
   const left = goal - eaten;
@@ -1214,17 +1414,17 @@ function renderStats() {
     const total = sumKcal(items);
     const body = items.length ? items.map((item) =>
       '<div class="log-item"><div><div>' + esc(item.name) + "</div><div class=\"meta\">" + esc(item.portionText) + "</div></div>" +
-      "<div>" + item.kcal + ' kcal <button type="button" data-del="' + item.uid + '">移除</button></div></div>'
+      "<div>" + kcalText(item) + (item.nutritionSource && item.nutritionSource !== "ai" && item.kcal != null ? " · "+nutritionLabel(item) : "") + ' <button type="button" data-del="' + item.uid + '">移除</button></div></div>'
     ).join("") : '<div class="meta" style="padding:6px 0">还没有记录</div>';
-    return '<section class="meal-card"><h3><span>' + m.name + '</span><span>' + total + " kcal</span></h3>" + body + "</section>";
+    return '<section class="meal-card"><h3><span>' + m.name + '</span><span>' + (items.some(i=>i.kcal === null) ? "已知 " : "") + total + " kcal</span></h3>" + body + "</section>";
   }).join("");
 
   view.innerHTML =
-    '<h1 class="h1">营养记录</h1><a class="btn btn-soft" href="#ai">AI 录入</a><p class="desc">' + todayKey() + " · 只统计你记入的菜</p>" +
+    '<h1 class="h1">营养记录</h1><a class="btn btn-soft" href="#ai">AI 录入</a><p class="desc">' + todayKey() + " · 只统计你记入的菜" + (list.some(i=>i.nutritionSource === "ai") ? "；AI 估算按范围中点计入合计" : "") + "</p>" +
     '<section class="stat-hero">' +
-      '<div class="top-line"><b>' + eaten + '</b><span>目标 ' + goal + " kcal</span></div>" +
+      '<div class="top-line"><b>' + (pending ? "已知 " : "") + eaten + '</b><span>目标 ' + goal + " kcal</span></div>" +
       '<div class="progress"><i style="--p:' + pct + '%"></i></div>' +
-      '<div class="meta">' + (left >= 0 ? "还剩约 " + left + " kcal" : "已超出约 " + (-left) + " kcal") + " · " + pct + "%</div>" +
+      '<div class="meta">' + (pending ? "另有 "+pending+" 条记录营养待补充" : left >= 0 ? "还剩约 " + left + " kcal" : "已超出约 " + (-left) + " kcal") + " · " + pct + "%</div>" +
     "</section>" +
     '<div class="section-head"><h2>近 7 天</h2></div>' +
     '<div class="panel" style="padding-bottom:12px">' +
@@ -1246,7 +1446,7 @@ function renderAi() {
   if (hits) {
     result = hits.length
       ? '<div class="panel"><strong style="display:block;margin-bottom:4px">识别到这些菜</strong>' + hits.map((d) =>
-          '<div class="ai-hit"><div><div>' + esc(d.name) + '</div><div class="meta">约 ' + d.kcal + " kcal · " + esc(STALLS[d.stall].name) + "</div></div>" +
+          '<div class="ai-hit"><div><div>' + esc(d.name) + '</div><div class="meta">约 ' + kcalText(d) + " · " + esc(STALLS[d.stall].name) + "</div></div>" +
           '<button class="btn btn-soft" type="button" data-add="' + d.id + '">记入</button></div>'
         ).join("") + "</div>"
       : '<div class="empty"><strong>没有对上菜单</strong>请写出完整菜名，例如「白切鸡饭」。</div>';
@@ -1338,7 +1538,13 @@ async function renderRoute() {
   menuError = "";
   if (menu.status === "fulfilled") {
     STALLS.splice(0, STALLS.length, ...menu.value.stalls);
-    DISHES.splice(0, DISHES.length, ...menu.value.dishes);
+    const rows = menu.value.dishes.map(dish => {
+      // The old add-dish form assigned this exact tuple to every custom dish.
+      if (dish.id > 13 && !dish.nutritionSource && dish.kcal === 400 && dish.protein === 20 && dish.fat === 12 && dish.carb === 40)
+        return {...dish, nutritionSource:"pending", kcal:null, protein:null, carb:null, fat:null};
+      return dish;
+    });
+    DISHES.splice(0, DISHES.length, ...rows);
     menuVersion = menu.value.version;
     menuMock = menu.value.mock === true;
   } else {
@@ -1423,15 +1629,17 @@ function addDishLog(dish, factor) {
     dishId: dish.id,
     name: dish.name,
     meal: ui.meal,
-    kcal: Math.round(dish.kcal * factor),
-    protein: Math.round(dish.protein * factor),
-    fat: Math.round(dish.fat * factor),
-    carb: Math.round(dish.carb * factor),
+    nutritionSource: dish.nutritionSource,
+    kcalRange: dish.kcalRange?.map(n=>Math.round(n*factor)),
+    kcal: Number.isFinite(dish.kcal) ? Math.round(dish.kcal * factor) : null,
+    protein: Number.isFinite(dish.protein) ? Math.round(dish.protein * factor) : null,
+    fat: Number.isFinite(dish.fat) ? Math.round(dish.fat * factor) : null,
+    carb: Number.isFinite(dish.carb) ? Math.round(dish.carb * factor) : null,
     portionText: portionLabel(factor)
   };
   logs.push(item);
   save(Account.key(LS.logs), logs);
-  toast("已记入" + mealName(ui.meal) + " · " + item.kcal + " kcal");
+  toast("已记入" + mealName(ui.meal) + " · " + kcalText(item));
 }
 
 /* ---------- 事件委托 ---------- */
@@ -1466,16 +1674,7 @@ document.body.addEventListener("click", async (e) => {
     const t = formTaste.dataset.formTaste;
     if (ui.formTastes.includes(t)) ui.formTastes = ui.formTastes.filter((x) => x !== t);
     else ui.formTastes = ui.formTastes.concat(t);
-    if (adminFormDraft) {
-      const live = readAdminForm();
-      adminFormDraft = Object.assign({}, adminFormDraft, live, {
-        price: live.priceRaw,
-        tastes: ui.formTastes.slice()
-      });
-    }
-    const hash = (location.hash || "").slice(1);
-    if (hash === "admin/new") renderAdminForm("new");
-    else if (hash.startsWith("admin/edit/")) renderAdminForm(Number(hash.split("/")[2]));
+    formTaste.classList.toggle("on",ui.formTastes.includes(t));
     return;
   }
 
