@@ -14,7 +14,7 @@ const Weekly = (() => {
       date.setDate(date.getDate()+i);
       return dateKey(date);
     });
-    key = "canteen_week_v1_" + dates[0];
+    key = Account.key("canteen_week_v1_" + dates[0]);
     draft = load(key, null) || { days: [], input: "", applied: null, slots: {} };
     undo = focusSlot = null;
     draw();
