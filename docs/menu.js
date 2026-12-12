@@ -31,7 +31,13 @@ const MenuApi = (() => {
     stalls: STALLS,
     dishes: DISHES.map(dish => ({ ...dish, available: dish.id !== 12, verified: dish.id !== 11 }))
   });
-  return { async read() { const menu = JSON.parse(sample);
+  return { async read() {
+    if (typeof window !== "undefined" && window.sharedMenuMode) {
+      const response = await fetch("/api/menu", { cache: "no-store" });
+      if (!response.ok) throw new Error("菜单读取失败");
+      return response.json();
+    }
+    const menu = JSON.parse(sample);
     try {
       const stalls = JSON.parse(localStorage.getItem("canteen_stalls"));
       if (Array.isArray(stalls) && stalls.length >= menu.stalls.length &&

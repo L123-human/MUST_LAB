@@ -66,8 +66,38 @@ function cloneDish(d) {
   });
 }
 
-function saveDishes() {
-  save(LS.dishes, dishes);
+let menuVersion = null;
+let savingMenu = false;
+
+async function persistMenu(key, rows) {
+  if (savingMenu) { toast("菜单正在保存"); return false; }
+  savingMenu = true;
+  try {
+    if (!window.sharedMenuMode) {
+      save(key, rows);
+      return true;
+    }
+    const response = await fetch("/api/menu", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        version: menuVersion,
+        dishes: key === LS.dishes ? rows : dishes,
+        stalls: key === "canteen_stalls" ? rows : STALLS
+      })
+    });
+    if (response.status === 409) throw new Error("菜单已被更新，请刷新后重新编辑");
+    if (response.status === 403) throw new Error("请在运行服务的电脑上打开管理员地址");
+    if (response.status === 413) throw new Error("菜单图片总量过大，请缩小照片后保存");
+    if (!response.ok) throw new Error("保存失败，请检查共享菜单服务");
+    menuVersion = (await response.json()).version;
+    return true;
+  } catch (error) {
+    toast(error.message || "菜单保存失败");
+    return false;
+  } finally {
+    savingMenu = false;
+  }
 }
 
 function persistReports() {
@@ -229,13 +259,8 @@ function renderStallManager() {
     }).join("") + '</div>';
 }
 
-function storeStalls(next) {
-  try {
-    save("canteen_stalls", next);
-  } catch {
-    toast("摊位保存失败，请检查浏览器存储后重试");
-    return false;
-  }
+async function storeStalls(next) {
+  if (!await persistMenu("canteen_stalls", next)) return false;
   STALLS.splice(0, STALLS.length, ...next);
   ui.mealRan = false;
   ui.adminFilterStall = "";
@@ -243,14 +268,14 @@ function storeStalls(next) {
   return true;
 }
 
-document.body.addEventListener("submit", event => {
+document.body.addEventListener("submit", async event => {
   if (event.target.id !== "stall-create") return;
   event.preventDefault();
   if (role.type !== "admin" || needsAdminRolePick()) return;
   const name = $("#stallName").value.trim();
   if (!name) return toast("请输入摊位名称");
   if (STALLS.some(stall => stall.name === name)) return toast("已有同名摊位，请检查下方列表");
-  if (storeStalls([...STALLS, {name, img: "", active: true}])) toast("已新增摊位");
+  if (await storeStalls([...STALLS, {name, img: "", active: true}])) toast("已新增摊位");
 });
 
 function adminListFilter(list) {
@@ -456,7 +481,7 @@ function readAdminForm() {
   };
 }
 
-function saveAdminDish(editId) {
+async function saveAdminDish(editId) {
   const isNew = editId == null || editId === "new";
   const form = readAdminForm();
   if (!form.name || form.priceRaw === "" || form.stall === "" || form.stall == null || Number.isNaN(Number(form.stall))) {
@@ -548,12 +573,7 @@ function saveAdminDish(editId) {
     });
   }
 
-  try {
-    save(LS.dishes, nextDishes);
-  } catch {
-    toast("保存失败，请检查浏览器存储空间或选择较小的图片。");
-    return false;
-  }
+  if (!await persistMenu(LS.dishes, nextDishes)) return false;
   dishes.splice(0, dishes.length, ...nextDishes);
   adminFormDraft = null;
   if (unverifiedByIngredients) {
@@ -566,7 +586,7 @@ function saveAdminDish(editId) {
   return true;
 }
 
-function toggleDishAvailable(id) {
+async function toggleDishAvailable(id) {
   const idx = dishes.findIndex((d) => d.id === Number(id));
   if (idx < 0) {
     toast("菜品不存在，可能已被删除");
@@ -578,17 +598,20 @@ function toggleDishAvailable(id) {
     return false;
   }
   const next = d.available === false;
-  dishes[idx] = Object.assign(cloneDish(d), {
+  const updated = Object.assign(cloneDish(d), {
     available: next,
     updatedAt: nowStamp()
   });
-  saveDishes();
+  const nextDishes = dishes.slice();
+  nextDishes[idx] = updated;
+  if (!await persistMenu(LS.dishes, nextDishes)) return false;
+  dishes[idx] = updated;
   toast(next ? "已上架" : "已下架，该菜品不再进入推荐");
   renderAdminList();
   return true;
 }
 
-function toggleDishVerified(id) {
+async function toggleDishVerified(id) {
   const idx = dishes.findIndex((d) => d.id === Number(id));
   if (idx < 0) {
     toast("菜品不存在，可能已被删除");
@@ -600,12 +623,15 @@ function toggleDishVerified(id) {
     return false;
   }
   const turnOn = !d.verified;
-  dishes[idx] = Object.assign(cloneDish(d), {
+  const updated = Object.assign(cloneDish(d), {
     verified: turnOn,
     verifiedAt: turnOn ? todayKey() : null,
     updatedAt: nowStamp()
   });
-  saveDishes();
+  const nextDishes = dishes.slice();
+  nextDishes[idx] = updated;
+  if (!await persistMenu(LS.dishes, nextDishes)) return false;
+  dishes[idx] = updated;
   toast("已保存，菜单将使用最新数据");
   renderAdminList();
   return true;
@@ -1270,7 +1296,8 @@ function renderSettings() {
     '<div class="setting-block"><strong>账号</strong><p class="desc">' +
       (Account.current() ? '当前账号：' + esc(Account.current()) : '游客模式 · 登录后偏好和记录按账号分开保存') + '</p>' +
       '<a class="btn btn-soft btn-block" href="#account">' + (Account.current() ? '管理账号' : '登录 / 注册') + '</a></div>' +
-    '<a class="btn btn-block" href="#admin">进入菜单管理</a><button class="btn btn-soft" type="button" data-open-onboarding>调整我的偏好</button><p class="desc">口味和忌口点选即保存；热量目标和预算需点击下方按钮保存。</p>' +
+    (window.sharedMenuMode === "student" ? "" : '<a class="btn btn-block" href="#admin">进入菜单管理</a>') +
+    '<button class="btn btn-soft" type="button" data-open-onboarding>调整我的偏好</button><p class="desc">口味和忌口点选即保存；热量目标和预算需点击下方按钮保存。</p>' +
     '<div class="setting-block"><div class="field"><label for="goal">每日热量目标（kcal）</label>' +
       '<input id="goal" type="number" min="800" max="4000" value="' + esc(goal) + '"></div>' +
       '<div class="field"><label for="budget">单份预算上限（MOP，可空）</label>' +
@@ -1312,12 +1339,17 @@ async function renderRoute() {
   if (menu.status === "fulfilled") {
     STALLS.splice(0, STALLS.length, ...menu.value.stalls);
     DISHES.splice(0, DISHES.length, ...menu.value.dishes);
+    menuVersion = menu.value.version;
     menuMock = menu.value.mock === true;
   } else {
     menuError = "菜单读取失败，请重试。收藏与反馈记录未删除。";
   }
   const hash = (location.hash || "#home").slice(1);
-  if (menuError && (hash === "home" || hash === "menu" || hash === "favorites" || hash.startsWith("dish/"))) {
+  if (window.sharedMenuMode === "student" && hash.startsWith("admin")) {
+    view.innerHTML = '<p class="panel">菜单由服务电脑上的管理员维护。</p><a href="#home">返回首页</a>';
+    return;
+  }
+  if (menuError && (window.sharedMenuMode || hash === "home" || hash === "menu" || hash === "favorites" || hash.startsWith("dish/"))) {
     showTop(true);
     view.innerHTML = menuNotice();
     return;
