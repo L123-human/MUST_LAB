@@ -1,14 +1,46 @@
-# 食堂好味道原型
+# 食堂好味道 · 前端开发说明
 
-在仓库根目录运行 `python3 -m http.server 8765 --bind 127.0.0.1`，访问 `http://127.0.0.1:8765/docs/`。
+学生首页入口为 `index.html`。单机预览和手机访问步骤见[仓库首页](../README.md)。
 
-首页“收藏与反馈”入口可开启本地演示。数据保存在此浏览器，真实账户待接入。
+## 修改功能时去哪里找
 
-`personal-api.js` 为本地异步 mock：`PersonalApi.read()` 和 `change(action, dishId, value)` 均返回 `{ favorites, feedback }` 的 Promise，失败时拒绝。沿用 `personal.js` 的动作和原有演示数据；A 接入时替换读写实现及演示开关，使用真实会话。不提供账户隔离或跨设备保存。
+| 想修改的部分 | 主要文件 |
+| --- | --- |
+| 页面入口、导航和主题 | `index.html`、`main.js`、`app.css` |
+| 首次使用引导 | `onboarding.js`、`onboarding.css` |
+| 菜单读取和维护 | `menu.js`，共享菜单服务位于 `../server/shared_menu.py` |
+| 中文需求解析、首页推荐和单餐配餐 | `meal-query.js`、`recommendation.js`、`single-meal.js` |
+| 周排餐、换餐和周计划样式 | `weekly.js`、`weekly.css` |
+| 浏览器内的账号、收藏和反馈 | `account.js`、`personal.js`、`personal-api.js` |
 
-- 规则测试：`node --test docs/personal.test.cjs`
-- 浏览器测试：启动服务器并安装 Playwright、Chrome 后运行 `node docs/browser.cjs`。
+## 菜单数据从哪里来
 
-`menu.js` 的 `MenuApi.read()` 返回 `{ mock, stalls, dishes }` 的 Promise，供主页面和 C 页面 `/recommand1/` 共用。沿用原有 13 道样例：ID 11 模拟未核验，ID 12 模拟下架，其余可进入推荐；所有状态均非真实核验。点击“刷新菜单”或重新生成推荐可重读数据。B 接入时替换读取实现，保留菜品 ID、`available`、`verified`。
+`MenuApi.read()` 为页面提供菜单。静态模式读取演示菜单和当前浏览器保存的修改；共享模式通过 `/api/menu` 读取服务电脑上的菜单。个人偏好、饮食记录和周计划仍保存在各自的浏览器中。
 
-需求与待联调事项见 [REQ-1.4](REQ-1.4-delivery.md)。
+首页如何结合菜单、个人偏好和当天营养记录生成推荐，见[架构说明](ARCHITECTURE.md)。
+
+## 运行规则测试
+
+安装 Node.js 后，在仓库根目录运行：
+
+```sh
+node --test docs/account.test.cjs docs/meal-query.test.cjs docs/personal.test.cjs
+```
+
+## 运行浏览器测试
+
+准备好 Playwright 和 Chrome。在仓库根目录启动静态测试服务器：
+
+```sh
+python -m http.server 8765 --bind 127.0.0.1
+```
+
+保持窗口打开，在另一个终端从仓库根目录运行：
+
+```sh
+node docs/browser.cjs
+```
+
+浏览器测试使用静态站点路径。如果共享菜单服务已经占用 8765 端口，请先关闭该服务。需要验证「电脑修改、手机可见」时，按[共享菜单服务说明](../server/README.md)操作。
+
+相关需求与交付记录见 [REQ-1.4](REQ-1.4-delivery.md)。
