@@ -190,4 +190,4 @@ const Weekly = (() => {
     };
   }
   return { open };
-})();
+})();
