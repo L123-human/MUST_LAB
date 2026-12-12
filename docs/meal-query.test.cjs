@@ -125,3 +125,54 @@ test('parse：识别低碳水；withPreferences 合并已保存偏好（忌口�
   assert.equal(MealQuery.withPreferences(MealQuery.parse('预算30'), { budget: '' }).budget, 30);
   assert.equal(MealQuery.withPreferences(MealQuery.parse('清淡'), { budget: '40' }).budget, 40);
 });
+
+test('预算识别：热量、营养素的数量不会被当成预算', () => {
+  const cases = [
+    ['热量不超过600', null],
+    ['低于500卡', null],
+    ['少于30克脂肪 预算20', 20],
+    ['蛋白质30g，20元以内', 20],
+    ['热量低于600，不超过20元', 20],
+    ['不超过15', 15],
+    ['MOP 25 低于500kcal', 25]
+  ];
+  for (const [text, budget] of cases) assert.equal(MealQuery.parse(text).budget, budget, text);
+});
+
+test('忌口拆分：“和”只在两边都是清单食材时才拆开；清单外的全部报告', () => {
+  const p1 = MealQuery.parse('不要和牛');
+  assert.deepEqual(p1.excluded, []);
+  assert.deepEqual(p1.unknownExclusions, ['和牛']);
+
+  const p2 = MealQuery.parse('不要榴莲和香菜');
+  assert.deepEqual(p2.excluded, ['香菜']);
+  assert.deepEqual(p2.unknownExclusions, ['榴莲']);
+  assert.equal(p2.unknownExclusion, '榴莲');   // 兼容旧字段
+
+  assert.deepEqual(MealQuery.parse('不要香菜和葱').excluded, ['香菜', '葱']);
+  assert.deepEqual(MealQuery.parse('不要榴莲、芒果').unknownExclusions, ['榴莲', '芒果']);
+});
+
+test('忌口拆分：包含清单食材的词（葱花）按该食材处理，不会被拒绝', () => {
+  const p = MealQuery.parse('别放葱花');
+  assert.deepEqual(p.excluded, ['葱']);
+  assert.equal(p.unknownExclusions, undefined);
+});
+
+test('withPreferences 返回新对象，不修改传入的解析结果', () => {
+  const parsed = MealQuery.parse('清淡 预算30');
+  const merged = MealQuery.withPreferences(parsed, { tastes: ['下饭'], budget: '20' });
+  assert.notEqual(merged, parsed);
+  assert.deepEqual(parsed.tastes, ['清淡']);
+  assert.equal(parsed.budget, 30);
+  assert.equal(merged.budget, 20);
+});
+
+test('打分规则的数值集中在 RULES，策略按它计算', () => {
+  const { RULES, strategies } = MealQuery;
+  assert.equal(strategies.low_fat(dish({ fat: 0 })), RULES.FAT_CAP * RULES.FAT_WEIGHT);
+  assert.equal(strategies.high_protein(dish({ protein: 10 })), 10 * RULES.PROTEIN_WEIGHT);
+  const atGap = { remaining: { protein: RULES.PROTEIN_GAP_MIN } };
+  assert.equal(strategies.nutrition_gap(dish({ protein: RULES.HIGH_PROTEIN_DISH }), atGap), 1);
+  assert.equal(strategies.nutrition_gap(dish({ protein: RULES.HIGH_PROTEIN_DISH - 1 }), atGap), 0);
+});
