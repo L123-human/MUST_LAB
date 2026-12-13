@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1320" role="img" aria-labelledby="title desc">
+  <title id="title">登录后收藏一道菜</title>
+  <desc id="desc">学生登录后，在菜品详情页收藏一道菜。系统读取最新菜单，校验收藏条件并核对账号后，按账号在浏览器内保存。登录失败、校验失败和写入失败均有对应分支。</desc>
+  <defs>
+    <marker id="call" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#345a45"/></marker>
+    <marker id="reply" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 9 5 1 9" fill="none" stroke="#60796b" stroke-width="1.4"/></marker>
+  </defs>
+  <style>
+    text{font:15px sans-serif;fill:#21382d;text-anchor:middle;paint-order:stroke;stroke:white;stroke-width:4px;stroke-linejoin:round}
+    .heading{font-size:24px;font-weight:bold}
+    .caption{font-size:14px;fill:#4a5f53}
+    .object{font-weight:bold;stroke:none}
+    .box{fill:#edf5ec;stroke:#718977}
+    .life{fill:none;stroke:#94a89b;stroke-dasharray:5 5}
+    .active{fill:#d9eadb;stroke:#60796b}
+    .call,.reply{fill:none;stroke-width:1.5}
+    .call{stroke:#345a45;marker-end:url(#call)}
+    .reply{stroke:#60796b;stroke-dasharray:6 4;marker-end:url(#reply)}
+    .guard{text-anchor:start;font-weight:bold;fill:#2b6b45}
+    .error{fill:#924829}
+  </style>
+  <rect width="1280" height="1320" fill="white"/>
+  <text class="heading" x="640" y="33">登录后收藏一道菜</text>
+  <text class="caption" x="640" y="57">REQ-1.1　账号登录　　/　　REQ-1.4　收藏与反馈</text>
+  <g fill="none" stroke="#345a45" stroke-width="1.8" stroke-linecap="round"><circle cx="100" cy="79" r="7"/><path d="M100 86V102M86 92H114M89 115L100 102 111 115"/></g>
+  <text class="object" x="100" y="134">学生</text>
+  <rect class="box" x="189" y="84" width="154" height="44" rx="6"/><text class="object" x="266" y="111">页面（main.js）</text>
+  <rect class="box" x="378" y="84" width="154" height="44" rx="6"/><text class="object" x="455" y="111">Account</text>
+  <rect class="box" x="571" y="84" width="154" height="44" rx="6"/><text class="object" x="648" y="111">PersonalApi</text>
+  <rect class="box" x="748" y="84" width="154" height="44" rx="6"/><text class="object" x="825" y="111">MenuApi</text>
+  <rect class="box" x="927" y="84" width="154" height="44" rx="6"/><text class="object" x="1004" y="111">PersonalRecords</text>
+  <rect class="box" x="1105" y="84" width="154" height="44" rx="6"/><text class="object" x="1182" y="111">localStorage</text>
+  <path class="life" d="M100 140V1300 M266 128V1300 M455 128V1300 M648 128V1300 M825 128V1300 M1004 128V1300 M1182 128V1300"/>
+  <rect x="20" y="302" width="1240" height="982" fill="none" stroke="#60796b"/>
+  <path class="box" d="M20 302h57v14l-10 10h-47Z"/><text class="object" x="45" y="319">alt</text>
+  <path d="M20 392h1240" stroke="#60796b" stroke-dasharray="8 5"/>
+  <rect x="532" y="944" width="710" height="98" fill="none" stroke="#60796b"/>
+  <path class="box" d="M532 944h57v14l-10 10h-47Z"/><text class="object" x="557" y="961">opt</text>
+  <rect x="38" y="1054" width="1204" height="214" fill="none" stroke="#60796b"/>
+  <path class="box" d="M38 1054h57v14l-10 10h-47Z"/><text class="object" x="63" y="1071">alt</text>
+  <path d="M38 1161h1204" stroke="#60796b" stroke-dasharray="8 5"/>
+  <g class="active">
+    <rect x="261" y="165" width="10" height="213"/>
+    <rect x="261" y="404" width="10" height="161"/>
+    <rect x="450" y="196" width="10" height="151"/>
+    <rect x="450" y="403" width="10" height="69"/>
+    <rect x="1177" y="228" width="10" height="30"/>
+    <rect x="1177" y="437" width="10" height="17"/>
+    <rect x="643" y="505" width="10" height="30"/>
+    <rect x="261" y="600" width="10" height="648"/>
+    <rect x="643" y="630" width="10" height="588"/>
+    <rect x="450" y="661" width="10" height="29"/>
+    <rect x="820" y="720" width="10" height="30"/>
+    <rect x="1177" y="780" width="10" height="30"/>
+    <rect x="999" y="840" width="10" height="30"/>
+    <rect x="450" y="900" width="10" height="30"/>
+    <rect x="1177" y="996" width="10" height="27"/>
+  </g>
+  <path class="call" d="M100 165H261"/><text x="180.5" y="158">提交用户名和密码</text>
+  <path class="call" d="M271 196H450"/><text x="360.5" y="189">login(name, password)</text>
+  <path class="call" d="M460 228H1177"/><text x="818.5" y="221">读取本地账号</text>
+  <path class="reply" d="M1177 258H460"/><text x="818.5" y="251">账号记录</text>
+  <path class="call" d="M460 270h50v20h-50"/><text x="585" y="285">校验密码</text>
+  <text class="guard error" x="119" y="321">[登录失败]</text>
+  <path class="reply" d="M450 347H271"/><text x="360.5" y="340">用户名或密码错误</text>
+  <path class="reply" d="M261 378H100"/><text x="180.5" y="371">提示登录失败</text>
+  <text class="guard" x="119" y="412">[登录成功]</text>
+  <path class="call" d="M460 437H1177"/><text x="818.5" y="430">保存当前登录账号</text>
+  <path class="reply" d="M450 472H271"/><text x="360.5" y="465">返回用户名</text>
+  <path class="call" d="M271 505H643"/><text x="457" y="498">read()　加载当前账号的收藏</text>
+  <path class="reply" d="M643 535H271"/><text x="457" y="528">个人记录</text>
+  <path class="reply" d="M261 565H100"/><text x="180.5" y="558">显示首页</text>
+  <path class="call" d="M100 600H261"/><text x="180.5" y="593">在详情页点击收藏</text>
+  <path class="call" d="M271 630H643"/><text x="457" y="623">change('favorite', dishId)</text>
+  <path class="call" d="M643 661H460"/><text x="551.5" y="654">key(baseKey)</text>
+  <path class="reply" d="M460 690H643"/><text x="551.5" y="683">当前账号的存储键</text>
+  <path class="call" d="M653 720H820"/><text x="736.5" y="713">read()</text>
+  <path class="reply" d="M820 750H653"/><text x="736.5" y="743">最新菜单</text>
+  <path class="call" d="M653 780H1177"/><text x="915" y="773">读取当前收藏</text>
+  <path class="reply" d="M1177 810H653"/><text x="915" y="803">个人记录</text>
+  <path class="call" d="M653 840H999"/><text x="826" y="833">change()　检查菜品 ID、重复项和收藏上限</text>
+  <path class="reply" d="M999 870H653"/><text x="826" y="863">新记录或错误</text>
+  <path class="call" d="M643 900H460"/><text x="551.5" y="893">[校验通过] key(baseKey)</text>
+  <path class="reply" d="M460 930H643"/><text x="551.5" y="923">再次返回当前账号键</text>
+  <text class="guard" x="665" y="964">[校验通过且账号未变]</text>
+  <path class="call" d="M653 996H1177"/><text x="915" y="989">setItem(key, JSON.stringify(state))</text>
+  <path class="reply" d="M1177 1023H653"/><text x="915" y="1016">写入完成或抛出错误</text>
+  <text class="guard" x="120" y="1074">[保存成功]</text>
+  <path class="reply" d="M643 1107H271"/><text x="457" y="1100">返回更新后的记录</text>
+  <path class="reply" d="M261 1137H100"/><text x="180.5" y="1130">显示已收藏</text>
+  <text class="guard error" x="288" y="1183">[校验失败、账号切换或写入失败]</text>
+  <path class="reply" d="M643 1218H271"/><text x="457" y="1211">返回错误，原记录不变</text>
+  <path class="reply" d="M261 1248H100"/><text x="180.5" y="1241">[同一会话] 提示失败</text>
+</svg>
