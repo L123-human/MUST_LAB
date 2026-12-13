@@ -1231,7 +1231,7 @@ function homeRecommendationHtml() {
     };
   }
   const { list } = getRecommendation(DISHES.filter(servesDish), filters, personal, options);
-  return list.map(dishCard).join("") || '<p>当前偏好下暂无推荐。可在菜单筛选中调整条件。</p>';
+  return list.map(dish => dishCard(dish, dish.reason)).join("") || '<p>当前偏好下暂无推荐。可在菜单筛选中调整条件。</p>';
 }
 
 function renderHome(menu = false) {
@@ -1285,7 +1285,7 @@ function renderMenu() {
       '<button class="chip' + (!(ui.selectedTastes || []).length ? " on" : "") + '" data-taste="" type="button">使用已保存偏好</button>' +
       TASTES.filter(t => DISHES.some(d => d.tastes.includes(t))).map((t) => '<button class="chip' + ((ui.selectedTastes || []).includes(t) ? " on" : "") + '" data-taste="' + esc(t) + '" type="button">' + esc(t) + "</button>").join("") +
     "</div>" +
-    '<div class="list">' + (list.map(dishCard).join("") || '<p>暂无匹配菜品</p>') + '</div>';
+    '<div class="list">' + (list.map(dish => dishCard(dish)).join("") || '<p>暂无匹配菜品</p>') + '</div>';
 }
 
 function macroMini(cls, left, goalVal, label) {
@@ -1297,7 +1297,7 @@ function macroMini(cls, left, goalVal, label) {
     '<div class="macro-arc"><i style="--p:' + p + '%"></i></div></div>';
 }
 
-function dishCard(d) {
+function dishCard(d, reason = "") {
   const badges =
     (!d.available ? '<span class="badge badge-off">暂不可售</span>' : "") +
     (!ingredientsComplete(d) ? '<span class="badge badge-unverified">食材待确认</span>' : "");
@@ -1309,6 +1309,7 @@ function dishCard(d) {
     '<div class="dish-body">' +
       '<div class="dish-name"><span>' + esc(d.name) + '</span><span class="price">MOP ' + formatPrice(d.price) + "</span></div>" +
       '<div class="meta">' + esc(STALLS[d.stall].name) + " · " + esc(d.portion) + "</div>" +
+      (reason ? '<div class="reason">' + esc(reason) + '</div>' : '') +
     "</div></a>";
 }
 

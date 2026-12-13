@@ -99,10 +99,17 @@ test('ranking: taste count > feedback > ID, cap 5, full menu uncapped', async ()
   await a.act('await changePersonal("mark", 13, "like"); await changePersonal("mark", 1, "not-interested")');
   assert.equal(a.run('visibleDishes()[0].id'), 13);
   assert.equal(a.run('visibleDishes(Infinity).at(-1).id'), 1);
+  const home = a.run('homeRecommendationHtml()');
+  assert.deepEqual(Array.from(home.matchAll(/href="#dish\/(\d+)"/g), match => Number(match[1])), [13, 2, 3, 4, 5]);
+  assert.match(home, /class="reason">符合当前筛选条件；你已点赞，同分时优先/);
   a.run('prefs.tastes = ["下饭"]');
   assert.equal(a.run('visibleDishes()[0].id'), 2); // 口味匹配优先于点赞。
+  assert.match(a.run('homeRecommendationHtml()'), /class="reason">口味相符：下饭/);
+  a.run('renderMenu()');
+  assert.doesNotMatch(a.element('#view').innerHTML, /class="reason"/);
   await a.act('prefs.tastes = []; await changePersonal("clear-feedback", 13); await changePersonal("clear-feedback", 1)');
   assert.equal(a.run('visibleDishes()[0].id'), 1);
+  assert.doesNotMatch(a.run('homeRecommendationHtml()'), /你已点赞|你标记了不感兴趣/);
 });
 test('liked dishes cannot bypass budget, ingredient exclusion, keyword or taste filters', async () => {
   const a = await app();
