@@ -86,6 +86,7 @@ function formatParts(parts) {
 let recommendationRequest = 0;
 async function runRecommend(){
     const request = ++recommendationRequest;
+    const account = Account.current();
     const budget = document.getElementById("inpBudget").value;
     const excludeRaw = document.getElementById("inpExclude").value;
     const tasteRaw = document.getElementById("inpTaste").value;
@@ -104,7 +105,7 @@ async function runRecommend(){
     let menu;
     try { menu = await MenuApi.read(); }
     catch (_) {
-        if (request !== recommendationRequest) return;
+        if (request !== recommendationRequest || account !== Account.current()) return;
         document.getElementById("menu-status").textContent = "菜单读取失败，请重新生成推荐。";
         document.getElementById("output").replaceChildren();
         return;
@@ -114,10 +115,11 @@ async function runRecommend(){
     try {
         if (PersonalApi.active()) {
             records = await PersonalApi.read();
-            status = "本地演示：使用此浏览器保存的反馈，共用设备可见。";
+            status = account ? "账号 " + account + " · 使用该账号的本地反馈。" :
+                "本地演示：使用此浏览器保存的反馈，共用设备可见。";
         }
     } catch (_) { status = "无法读取本地反馈，本次推荐未使用个人反馈。"; }
-    if (request !== recommendationRequest) return;
+    if (request !== recommendationRequest || account !== Account.current()) return;
     document.getElementById("menu-status").textContent = menu.mock ? "演示菜单：菜品、价格、供应及核验状态均为模拟。" : "";
     document.getElementById("feedback-status").textContent = status;
     const res = getRecommendation(menu.dishes, prefs, records, { strategies, ctx });
@@ -160,8 +162,20 @@ async function runRecommend(){
         outDom.appendChild(logDiv);
     }
 }
-window.addEventListener("storage", event => {
-    if (event.key === PersonalApi.storageKey || event.key === null) runRecommend();
+let recommendationAccount = Account.current();
+window.addEventListener("storage", ({ key }) => {
+    if (key !== Account.SESSION_KEY && key !== Account.USERS_KEY && key !== PersonalApi.storageKey && key !== null) return;
+    const account = Account.current();
+    if (account !== recommendationAccount || key === Account.SESSION_KEY) {
+        recommendationAccount = account;
+        for (const input of document.querySelectorAll(".form-block input")) {
+            if (input.type === "checkbox") input.checked = input.defaultChecked;
+            else input.value = input.defaultValue;
+        }
+        document.getElementById("feedback-status").textContent = "";
+        document.getElementById("output").replaceChildren();
+    }
+    runRecommend();
 });
 runRecommend();
 </script>
