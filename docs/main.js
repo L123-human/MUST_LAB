@@ -257,7 +257,6 @@ function renderStallManager() {
 async function storeStalls(next) {
   if (!await persistMenu("canteen_stalls", next)) return false;
   STALLS.splice(0, STALLS.length, ...next);
-  ui.mealRan = false;
   ui.adminFilterStall = "";
   renderStallManager();
   return true;
@@ -1049,6 +1048,7 @@ function onAccountChange() {
   loadUserData();
   demoActive = PersonalApi.active();
   personalSession++;
+  ui.mealDraft = "";
   ui.feedbackDrafts = {};
   ui.selectedTastes = [];
   ui.kw = "";
@@ -1250,7 +1250,7 @@ function renderHome(menu = false) {
   if (menu) return renderMenu();
   setTab("home"); showTop(true);
   view.innerHTML = '<section class="single-card"><h1>今天想吃什么？</h1><form id="single-form">'+
-    '<label for="mealQuery">预算、口味或忌口</label><textarea id="mealQuery" placeholder="15 澳门元以内，低脂，不要香菜">'+esc(ui.mealQuery || "")+'</textarea>'+
+    '<label for="mealQuery">预算、口味或忌口</label><textarea id="mealQuery" placeholder="15 澳门元以内，低脂，不要香菜">'+esc(ui.mealDraft || "")+'</textarea>'+
     '<button class="btn">帮我配一餐</button><small>规则配餐 · 演示菜单</small></form></section>'+
     mealResultHtml()+'<div class="section-head"><h2>今日菜品</h2><a href="#menu">查看全部</a></div>'+
     '<div class="list" id="homeRecommendations">'+homeRecommendationHtml()+'</div>'+
@@ -1623,7 +1623,8 @@ async function renderRoute() {
   if (hash === "ai") return renderAi();
   if (hash === "settings") return renderSettings();
   if (hash === "account") return renderAccount();
-  renderHome();
+  if (ui.mealRan) renderHomeWithMeal();
+  else renderHome();
 }
 
 function snapshotInputs() {
@@ -1913,6 +1914,7 @@ document.body.addEventListener("input", (e) => {
     $("#feedbackCount").textContent = count + " / 200" + (count > 200 ? " · 超出限制，不能保存" : "");
     e.target.setAttribute("aria-invalid", String(count > 200));
   }
+  if (e.target.id === "mealQuery") ui.mealDraft = e.target.value;
 });
 window.addEventListener("storage", (e) => {
   if (e.key === Account.SESSION_KEY || e.key === Account.USERS_KEY || e.key === null) {
@@ -1922,6 +1924,11 @@ window.addEventListener("storage", (e) => {
     snapshotInputs();
   } else return;
   route();
+});
+window.addEventListener("storage", ({ key }) => {
+  const prefsKey = Account.key(LS.prefs);
+  if (key === prefsKey) loadUserData();
+  if (location.hash === "#home" && (key === prefsKey || key === LS.dishes || key === "canteen_stalls")) route();
 });
 window.addEventListener("hashchange", () => {
   route();
@@ -1953,10 +1960,16 @@ else route();
 document.body.addEventListener("submit", e => {
   if (e.target.id !== "single-form") return;
   e.preventDefault();
-  ui.mealQuery = $("#mealQuery").value.trim();
+  ui.mealDraft = $("#mealQuery").value;
+  ui.mealQuery = ui.mealDraft.trim();
+  ui.mealRan = true;
+  route();
+});
+
+function renderHomeWithMeal() {
   const result = recommendMealPlan(dishes.filter(servesDish),ui.mealQuery,prefs);
-  ui.mealRan=true; ui.mealResult=result; ui.mealError=result.error || "";
+  ui.mealResult=result; ui.mealError=result.error || "";
   const r=result.parsed;
   ui.recognized=[!r.budgetError && r.budget!=null && "整餐预算 "+formatMopAmount(r.budget),...r.labels,...r.excluded.map(i=>"避开"+i)].filter(Boolean).join(" · ");
   renderHome();
-});
+}
