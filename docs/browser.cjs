@@ -18,6 +18,29 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/docs';
     assert.equal(await page.evaluate(() => localStorage.getItem('canteen_prefs')), null);
     await page.getByRole('heading', { name: '请登录后使用' }).waitFor();
     assert.equal(await page.evaluate(() => localStorage.getItem('canteen_personal_demo_v1')), null);
+
+    // 两个账号共用同一浏览器，重新登录后只能看到各自的收藏。
+    await visit('account');
+    for (const action of ['注册新账号', '登录']) {
+      for (const [name, id, dish] of [['student_a', 1, '农家小炒肉'], ['student_b', 2, '麻婆豆腐']]) {
+        await page.locator('#accName').fill(name);
+        await page.locator('#accPassword').fill('test1234');
+        await page.getByRole('button', { name: action, exact: true }).click();
+        await page.waitForURL('**/#home');
+        await visit('favorites');
+        if (action === '注册新账号') {
+          await page.getByText('还没有收藏', { exact: true }).waitFor();
+          await visit('dish/' + id);
+          await page.locator('[data-personal="favorite"]').click();
+          await visit('favorites');
+        }
+        await page.getByText('账号 ' + name + ' ·').waitFor();
+        assert.deepEqual(await page.locator('.personal-record strong').allTextContents(), [dish]);
+        await visit('account');
+        await page.locator('#logoutBtn').click();
+      }
+    }
+    await visit('favorites');
     await page.locator('#startPersonalDemo').click();
     await page.getByText('还没有收藏', { exact: true }).waitFor();
     await visit('menu');
