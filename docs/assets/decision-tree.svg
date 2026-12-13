@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 900" role="img" aria-labelledby="title">
+  <title id="title">MealQuery.filter 判定树</title>
+  <style>
+    text{font:15px sans-serif;fill:#21382d;text-anchor:middle}
+    .heading{font:bold 22px sans-serif}
+    .small{font:13px sans-serif}
+    .line{fill:none;stroke:#60796b;stroke-width:2}
+    .yes{fill:#2b6b45}
+    .no{fill:#8a4b32}
+  </style>
+  <rect width="1040" height="900" fill="#fff"/>
+  <text class="heading" x="520" y="34">MealQuery.filter 判定树</text>
+  <text class="small" x="520" y="56">条件顺序与 filter() 的 if / else if 一致。菱形为判定，橙色为整次调用错误，红色为筛除，绿色为通过。</text>
+
+  <polygon points="520,76 655,118 520,160 385,118" fill="#e8f3e6" stroke="#718977"/>
+  <text x="520" y="114">预算已填且无效？</text>
+  <text x="520" y="132" class="small">非数字或 ≤ 0</text>
+  <path class="line" d="M385 118 H220"/>
+  <text class="yes small" x="348" y="110">Yes</text>
+  <rect x="80" y="96" width="180" height="44" rx="8" fill="#f5e4c8" stroke="#b8894a"/>
+  <text x="170" y="123">返回预算错误</text>
+  <path class="line" d="M520 160 V188"/>
+  <text class="no small" x="542" y="180">No</text>
+
+  <polygon points="520,188 665,230 520,272 375,230" fill="#e8f3e6" stroke="#718977"/>
+  <text x="520" y="236">available === true？</text>
+  <path class="line" d="M375 230 H180"/>
+  <text class="no small" x="270" y="222">No</text>
+  <path class="line" d="M520 272 V310"/>
+  <text class="yes small" x="542" y="298">Yes</text>
+
+  <polygon points="180,250 310,292 180,334 50,292" fill="#e8f3e6" stroke="#718977"/>
+  <text x="180" y="298">available === false？</text>
+  <path class="line" d="M50 292 H18 V372"/>
+  <text class="yes small" x="32" y="338">Yes</text>
+  <rect x="8" y="372" width="150" height="40" rx="8" fill="#f8e6e2" stroke="#b56a5a"/>
+  <text x="83" y="397">暂不可供应</text>
+  <path class="line" d="M310 292 H330 V372"/>
+  <text class="no small" x="328" y="338">No</text>
+  <rect x="168" y="372" width="170" height="40" rx="8" fill="#f8e6e2" stroke="#b56a5a"/>
+  <text x="253" y="397">可售状态待确认</text>
+
+  <polygon points="520,310 665,352 520,394 375,352" fill="#e8f3e6" stroke="#718977"/>
+  <text x="520" y="358">verified === true？</text>
+  <path class="line" d="M665 352 H830"/>
+  <text class="no small" x="710" y="344">No</text>
+  <rect x="780" y="330" width="160" height="44" rx="8" fill="#f8e6e2" stroke="#b56a5a"/>
+  <text x="860" y="357">食材待核验</text>
+  <path class="line" d="M520 394 V432"/>
+  <text class="yes small" x="542" y="420">Yes</text>
+
+  <polygon points="520,432 680,474 520,516 360,474" fill="#e8f3e6" stroke="#718977"/>
+  <text x="520" y="470">含被排除食材？</text>
+  <text x="520" y="488" class="small">hasExcluded</text>
+  <path class="line" d="M680 474 H830"/>
+  <text class="yes small" x="720" y="466">Yes</text>
+  <rect x="780" y="452" width="190" height="44" rx="8" fill="#f8e6e2" stroke="#b56a5a"/>
+  <text x="875" y="479">包含被排除食材</text>
+  <path class="line" d="M520 516 V554"/>
+  <text class="no small" x="542" y="542">No</text>
+
+  <polygon points="520,554 670,596 520,638 370,596" fill="#e8f3e6" stroke="#718977"/>
+  <text x="520" y="602">已设有效预算？</text>
+  <path class="line" d="M670 596 H830"/>
+  <text class="no small" x="740" y="588">No</text>
+  <rect x="750" y="574" width="160" height="44" rx="8" fill="#d5ead0" stroke="#5d8a58"/>
+  <text x="830" y="601">通过筛选</text>
+  <path class="line" d="M520 638 V676"/>
+  <text class="yes small" x="542" y="664">Yes</text>
+
+  <polygon points="520,676 685,718 520,760 355,718" fill="#e8f3e6" stroke="#718977"/>
+  <text x="520" y="714">价格为有效非负数？</text>
+  <text x="520" y="732" class="small">Number.isFinite 且 ≥ 0</text>
+  <path class="line" d="M355 718 H180"/>
+  <text class="no small" x="260" y="710">No</text>
+  <rect x="80" y="696" width="160" height="44" rx="8" fill="#f8e6e2" stroke="#b56a5a"/>
+  <text x="160" y="723">价格待确认</text>
+  <path class="line" d="M520 760 V798"/>
+  <text class="yes small" x="542" y="786">Yes</text>
+
+  <polygon points="520,798 655,838 520,878 385,838" fill="#e8f3e6" stroke="#718977"/>
+  <text x="520" y="844">价格 &gt; 预算？</text>
+  <path class="line" d="M385 838 H220"/>
+  <text class="yes small" x="292" y="830">Yes</text>
+  <rect x="120" y="816" width="160" height="44" rx="8" fill="#f8e6e2" stroke="#b56a5a"/>
+  <text x="200" y="843">超出预算</text>
+  <path class="line" d="M655 838 H830"/>
+  <text class="no small" x="732" y="830">No</text>
+  <rect x="750" y="816" width="160" height="44" rx="8" fill="#d5ead0" stroke="#5d8a58"/>
+  <text x="830" y="843">通过筛选</text>
+</svg>

@@ -9,14 +9,19 @@
         .item { border:1px solid #888; padding:12px; margin:8px 0; border-radius:6px; }
         .no-result { color:#c00; background:#ffe9e9; padding:12px; border-radius:6px; }
         .reason-text { color:#2b549c; font-size:0.9em; }
+        .parts-text { color:#3d6b4f; font-size:0.9em; margin-top:4px; }
         .reject-log { font-size:0.85em; color:#666; margin-top:6px; }
+        .strategies { display:flex; flex-wrap:wrap; gap:8px 18px; margin:8px 0 12px; }
+        .strategies label { cursor:pointer; }
+        .hint { color:#666; font-size:0.85em; margin:6px 0 0; }
         button { padding:6px 12px; cursor:pointer; margin:0 4px; }
     </style>
 </head>
 <body>
     <h2>个性化推荐 REQ‑1.3</h2>
 
-    <p>与主页面共用菜单；仅推荐可售且食材已核验的菜品。<a href="../docs/#favorites">收藏与反馈</a></p>
+    <p>与主页面共用菜单；仅推荐可售且食材已核验的菜品。<a href="../docs/#favorites">收藏与反馈</a>
+    · <a href="../docs/DESIGN.md">判定表、判定树与类图</a></p>
     <p id="menu-status" role="status"></p>
     <p id="feedback-status"></p>
     <div class="form-block">
@@ -24,6 +29,17 @@
         <div>预算上限(留空=不限)：<input type="number" id="inpBudget" placeholder="例如30"></div>
         <div style="margin:6px 0;">排除食材(逗号分隔)：<input type="text" id="inpExclude" placeholder="香菜,花生"></div>
         <div>偏好口味(逗号分隔)：<input type="text" id="inpTaste" placeholder="清淡,高蛋白"></div>
+        <h4>打分策略</h4>
+        <p class="hint">勾选的策略作为 <code>getRecommendation(..., { strategies })</code> 的第 4 个参数。未勾选时默认只用口味匹配。</p>
+        <div class="strategies">
+            <label><input type="checkbox" name="strategy" value="taste" checked> 口味匹配 (taste)</label>
+            <label><input type="checkbox" name="strategy" value="low_fat"> 低脂 (low_fat)</label>
+            <label><input type="checkbox" name="strategy" value="high_protein"> 高蛋白 (high_protein)</label>
+            <label><input type="checkbox" name="strategy" value="low_carb"> 低碳水 (low_carb)</label>
+            <label><input type="checkbox" name="strategy" value="nutrition_gap"> 营养缺口 (nutrition_gap)</label>
+        </div>
+        <div>今日剩余热量(kcal，可选)：<input type="number" id="inpRemainingKcal" placeholder="例如500"></div>
+        <div style="margin:6px 0;">今日蛋白缺口(g，可选)：<input type="number" id="inpRemainingProtein" placeholder="例如20"></div>
         <br>
         <button onclick="runRecommend()">生成推荐</button>
     </div>
@@ -40,6 +56,33 @@
 <script src="../docs/meal-query.js"></script>
 <script src="../docs/recommendation.js"></script>
 <script>
+const STRATEGY_LABELS = {
+    taste: "口味",
+    low_fat: "低脂",
+    high_protein: "高蛋白",
+    low_carb: "低碳水",
+    nutrition_gap: "营养缺口"
+};
+function selectedStrategies() {
+    const names = [...document.querySelectorAll('input[name="strategy"]:checked')].map(el => el.value);
+    return names.length ? names : ["taste"];
+}
+function remainingContext() {
+    const kcalRaw = document.getElementById("inpRemainingKcal").value;
+    const proteinRaw = document.getElementById("inpRemainingProtein").value;
+    const remaining = {};
+    if (kcalRaw !== "") remaining.kcal = Number(kcalRaw);
+    if (proteinRaw !== "") remaining.protein = Number(proteinRaw);
+    return Object.keys(remaining).length ? { remaining } : {};
+}
+function formatParts(parts) {
+    if (!parts || !Object.keys(parts).length) return "";
+    return Object.entries(parts).map(([name, value]) => {
+        const label = STRATEGY_LABELS[name] || name;
+        const num = Number(value);
+        return label + " " + (Number.isInteger(num) ? num : num.toFixed(2));
+    }).join("、");
+}
 let recommendationRequest = 0;
 async function runRecommend(){
     const request = ++recommendationRequest;
@@ -55,6 +98,8 @@ async function runRecommend(){
         excludeIngredients: excludeIngredients,
         preferredTastes: preferredTastes
     };
+    const strategies = selectedStrategies();
+    const ctx = remainingContext();
 
     let menu;
     try { menu = await MenuApi.read(); }
@@ -75,7 +120,7 @@ async function runRecommend(){
     if (request !== recommendationRequest) return;
     document.getElementById("menu-status").textContent = menu.mock ? "演示菜单：菜品、价格、供应及核验状态均为模拟。" : "";
     document.getElementById("feedback-status").textContent = status;
-    const res = getRecommendation(menu.dishes, prefs, records);
+    const res = getRecommendation(menu.dishes, prefs, records, { strategies, ctx });
     const outDom = document.getElementById("output");
     const escape = value => {
         const el = document.createElement("span");
@@ -99,9 +144,11 @@ async function runRecommend(){
     res.list.forEach(item=>{
         let div = document.createElement("div");
         div.className = "item";
+        const partsLine = formatParts(item.parts);
         div.innerHTML = `
             <div><b>${escape(item.name)}</b>｜ID:${item.id}｜价格：${Number.isFinite(item.price) ? item.price.toFixed(2) + "元" : "待确认"}｜分数:${item.score.toFixed(2)}</div>
             <div class="reason-text">💡推荐理由：${escape(item.reason)}</div>
+            ${partsLine ? `<div class="parts-text">分项得分：${escape(partsLine)}</div>` : ""}
         `;
         outDom.appendChild(div);
     });

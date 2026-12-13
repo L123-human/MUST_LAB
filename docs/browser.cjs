@@ -119,7 +119,7 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/docs';
     await page.getByRole('button', { name: '点赞', exact: true }).click();
     const recommendationPage = await context.newPage();
     recommendationPage.on('pageerror', e => errors.push(e.message));
-    const recommendationUrl = new URL('../recommand1/', base + '/').href;
+    const recommendationUrl = new URL('../recommend/', base + '/').href;
     await recommendationPage.goto(recommendationUrl, { waitUntil: 'domcontentloaded' });
     assert.match(await recommendationPage.locator('#feedback-status').textContent(), /游客模式/);
     assert.equal(await recommendationPage.locator('.item').count(), 5);
