@@ -1048,6 +1048,14 @@ function onAccountChange() {
   personalSession++;
   ui.feedbackDrafts = {};
   ui.selectedTastes = [];
+  ui.kw = "";
+  ui.mealQuery = "";
+  ui.mealRan = false;
+  ui.mealResult = null;
+  ui.mealError = "";
+  ui.recognized = "";
+  ui.aiText = "";
+  ui.aiHits = null;
   updateGreetName();
 }
 Account.onChange(onAccountChange);
@@ -1617,10 +1625,6 @@ async function renderRoute() {
 function snapshotInputs() {
   const feedback = $("#feedbackText");
   if (feedback) ui.feedbackDrafts[feedback.dataset.dishId] = feedback.value;
-  const kw = $("#kw");
-  if (kw) ui.kw = kw.value;
-  const ai = $("#aiText");
-  if (ai) ui.aiText = ai.value;
 }
 
 function addDishLog(dish, factor) {
@@ -1897,6 +1901,8 @@ document.body.addEventListener("click", async (e) => {
 });
 
 document.body.addEventListener("input", (e) => {
+  if (e.target.id === "kw") ui.kw = e.target.value;
+  if (e.target.id === "aiText") ui.aiText = e.target.value;
   if (e.target.id === "feedbackText") {
     ui.feedbackDrafts[e.target.dataset.dishId] = e.target.value;
     const count = PersonalRecords.textLength(e.target.value);
