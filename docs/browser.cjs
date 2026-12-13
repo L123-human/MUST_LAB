@@ -222,6 +222,11 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/docs';
     if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: process.env.SCREENSHOT_DIR + '/detail.png', fullPage: true, animations: 'disabled' });
 
     await page.getByRole('button', { name: '点赞', exact: true }).click();
+    await page.evaluate(async () => {
+      await Account.login('student_a', 'test1234');
+      await PersonalApi.change('mark', 13, 'like');
+      Account.logout();
+    });
     const recommendationPage = await context.newPage();
     recommendationPage.on('pageerror', e => errors.push(e.message));
     const recommendationUrl = new URL('../recommend/', base + '/').href;
@@ -230,6 +235,35 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/docs';
     assert.equal(await recommendationPage.locator('.item').count(), 5);
     assert.match(await recommendationPage.locator('#menu-status').textContent(), /演示菜单/);
     assert.match(await recommendationPage.locator('.item').first().textContent(), /农家小炒肉.*ID:1｜/);
+    await page.evaluate(() => Account.login('student_a', 'test1234'));
+    await recommendationPage.locator('.item').first().filter({ hasText: 'ID:13｜' }).waitFor({ timeout: 5000 });
+    assert.match(await recommendationPage.locator('#feedback-status').textContent(), /账号 student_a/);
+    await recommendationPage.locator('#inpBudget').fill('90');
+    await recommendationPage.locator('#inpExclude').fill('香菜');
+    await recommendationPage.locator('input[value="low_fat"]').check();
+    await recommendationPage.evaluate(() => {
+      const read = PersonalApi.read;
+      PersonalApi.read = async () => {
+        PersonalApi.read = read;
+        const records = await read();
+        await new Promise(resolve => { window.finishFeedbackRead = resolve; });
+        return records;
+      };
+      window.pendingRecommendation = runRecommend();
+    });
+    await recommendationPage.waitForFunction(() => window.finishFeedbackRead);
+    await page.evaluate(() => Account.logout());
+    await recommendationPage.getByText('游客模式：不读取个人反馈。', { exact: true }).waitFor({ timeout: 5000 });
+    await page.evaluate(() => Account.login('student_b', 'test1234'));
+    await recommendationPage.getByText(/账号 student_b/).waitFor({ timeout: 5000 });
+    await recommendationPage.evaluate(async () => { window.finishFeedbackRead(); await window.pendingRecommendation; });
+    assert.match(await recommendationPage.locator('.item').first().textContent(), /ID:1｜/);
+    assert.match(await recommendationPage.locator('#feedback-status').textContent(), /账号 student_b/);
+    assert.equal(await recommendationPage.locator('#inpBudget').inputValue(), '');
+    assert.equal(await recommendationPage.locator('#inpExclude').inputValue(), '');
+    assert.equal(await recommendationPage.locator('input[value="low_fat"]').isChecked(), false);
+    await page.evaluate(() => Account.logout());
+
     await recommendationPage.goto(base + '/#favorites', { waitUntil: 'domcontentloaded' });
     await recommendationPage.locator('#startPersonalDemo').click();
     await recommendationPage.goto(recommendationUrl, { waitUntil: 'domcontentloaded' });
