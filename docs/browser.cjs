@@ -18,6 +18,9 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/docs';
     await page.locator('[data-welcome-skip]').click();
     assert.equal(await page.evaluate(() => localStorage.getItem('canteen_prefs')), null);
     assert.equal(await page.locator('.dish').count(), 13);
+    const second = await context.newPage();
+    second.on('pageerror', e => errors.push(e.message));
+    await second.goto(base + '/#ai', { waitUntil: 'domcontentloaded' });
     await visit('favorites');
     await page.getByRole('heading', { name: '请登录后使用' }).waitFor();
     assert.equal(await page.evaluate(() => localStorage.getItem('canteen_personal_demo_v1')), null);
@@ -30,6 +33,27 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/docs';
         await page.locator('#accPassword').fill('test1234');
         await page.getByRole('button', { name: action, exact: true }).click();
         await page.waitForURL('**/#home');
+        // 切换账号后检查本页配餐、菜单搜索和另一页的 AI 录入。
+        await second.getByRole('heading', { name, exact: true }).waitFor();
+        assert.equal(await page.locator('#mealQuery').inputValue(), '');
+        assert.equal(await page.locator('.meal-result, .meal-empty').count(), 0);
+        assert.equal(await second.locator('#aiText').inputValue(), '');
+        assert.equal(await second.locator('.ai-hit').count(), 0);
+        if (name === 'student_a') {
+          const hasMatch = action === '注册新账号';
+          await page.locator('#mealQuery').fill(hasMatch ? '预算20，不要香菜' : '预算1');
+          await page.locator('#single-form button').click();
+          await page.locator(hasMatch ? '.meal-result' : '.meal-empty').waitFor();
+          await second.locator('#aiText').fill('午餐 白切鸡饭');
+          await second.locator('#parseAi').click();
+          await second.locator('.ai-hit').waitFor();
+        }
+        await visit('menu');
+        assert.equal(await page.locator('#kw').inputValue(), '');
+        if (name === 'student_a') {
+          await page.locator('#kw').fill('白切鸡');
+          await page.locator('#doSearch').click();
+        }
         await visit('favorites');
         if (action === '注册新账号') {
           await page.getByText('还没有收藏', { exact: true }).waitFor();
@@ -124,7 +148,6 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/docs';
     await page.evaluate(() => window.scrollTo(0, 0));
     if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: process.env.SCREENSHOT_DIR + '/favorites.png', fullPage: true, animations: 'disabled' });
     // 跨标签页同步。
-    const second = await context.newPage();
     await second.goto(base + '/#favorites', { waitUntil: 'domcontentloaded' });
     await second.locator('#startPersonalDemo').click();
     await second.getByRole('button', { name: '取消收藏', exact: true }).click();
