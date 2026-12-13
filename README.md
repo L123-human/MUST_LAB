@@ -45,3 +45,5 @@
 - [学生与管理员用例图](docs/assets/use-cases.svg)
 - [推荐页（策略勾选与分项得分）](recommend/index.html)
 - [共享菜单服务与常见问题](server/README.md)
+- [需求变更记录 CR-01：推荐打分统一与策略化](docs/CR-01.md)
+- [风险清单](docs/RISKS.md)
