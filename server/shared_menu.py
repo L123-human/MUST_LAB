@@ -63,6 +63,8 @@ def valid_menu(menu):
                 return False
         if not all(type(dish.get(key)) is bool for key in ("available", "verified")):
             return False
+        if dish["verified"] and (not dish["ingredients"] or not all(x.strip() for x in dish["ingredients"])):
+            return False
     return True
 
 

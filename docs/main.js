@@ -117,11 +117,6 @@ function roleLabel() {
   return "同学（已登录）";
 }
 
-function activeStall(index) {
-  const stall = STALLS[index];
-  return Boolean(stall && stall.active !== false);
-}
-
 function servesDish(dish) {
   return activeStall(dish.stall);
 }
@@ -772,6 +767,10 @@ async function saveAdminDish(editId) {
     });
   }
 
+  if (nextDishes.some(d => d.verified && !ingredientsComplete(d))) {
+    toast("请先填写食材清单，再标记核验。");
+    return false;
+  }
   if (!await persistMenu(LS.dishes, nextDishes)) return false;
   dishes.splice(0, dishes.length, ...nextDishes);
   adminFormDraft = null;
@@ -827,6 +826,10 @@ async function toggleDishVerified(id) {
     verifiedAt: turnOn ? todayKey() : null,
     updatedAt: nowStamp()
   });
+  if (turnOn && !ingredientsComplete(updated)) {
+    toast("请先填写食材清单，再标记核验。");
+    return false;
+  }
   const nextDishes = dishes.slice();
   nextDishes[idx] = updated;
   if (!await persistMenu(LS.dishes, nextDishes)) return false;
@@ -1182,7 +1185,7 @@ function menuNotice() {
 
 function dishStatus(d) {
   return (!servesDish(d) ? "摊位已停用" : d.available === true ? "可售" : d.available === false ? "暂不可售" : "可售状态待确认") +
-    " · " + (d.verified === true ? "食材已核验" : "食材待核验");
+    " · " + (ingredientsComplete(d) ? "食材已核验" : "食材待核验");
 }
 
 function toast(msg) {
@@ -1341,7 +1344,7 @@ function renderDetail(id) {
   const maxC = Math.round(d.carb * 2) || 1;
   const maxF = Math.round(d.fat * 2) || 1;
 
-  const verifyText = d.verifiedAt ? d.verifiedAt : "未核验";
+  const verifyText = ingredientsComplete(d) ? (d.verifiedAt || "未记录") : "未核验";
   const availText = !servesDish(d) ? "摊位已停用" : d.available ? "在售" : "暂不可售";
 
   view.innerHTML =
@@ -1548,6 +1551,7 @@ async function renderRoute() {
   if (menu.status === "fulfilled") {
     STALLS.splice(0, STALLS.length, ...menu.value.stalls);
     const rows = menu.value.dishes.map(dish => {
+      if (dish.verified && !ingredientsComplete(dish)) dish = { ...dish, verified: false, verifiedAt: null };
       // The old add-dish form assigned this exact tuple to every custom dish.
       if (dish.id > 13 && !dish.nutritionSource && dish.kcal === 400 && dish.protein === 20 && dish.fat === 12 && dish.carb === 40)
         return {...dish, nutritionSource:"pending", kcal:null, protein:null, carb:null, fat:null};

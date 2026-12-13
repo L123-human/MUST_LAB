@@ -24,6 +24,11 @@ const DISHES = [
   { id: 13, name: "清汤牛腩粉", stall: 4, price: 20, portion: "大份", tastes: ["清淡", "汤水", "高蛋白"], ingredients: ["牛肉", "米粉", "萝卜"], kcal: 490, protein: 28, fat: 10, carb: 66 }
 ];
 
+function activeStall(index, stalls = STALLS) {
+  const stall = stalls[index];
+  return Boolean(stall && stall.active !== false);
+}
+
 // B 菜单 mock；供应及核验状态仅用于演示。
 const MenuApi = (() => {
   const sample = JSON.stringify({
