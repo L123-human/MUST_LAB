@@ -44,24 +44,40 @@ const MealQuery = (() => {
   }
 
   /* ---------- 解析“一句话需求” ---------- */
+  const BUDGET_ERROR = "预算须为大于 0 且不超过 999 的数字。";
+  const budgetAmount = "([+＋−－-]?\\s*(?:\\d[\\d.]*|\\.\\d+)(?:,\\d+)*(?:e[+-]?\\d+)?)";
+  const budgetUnit = "(?:澳门元|澳门币|MOP|元|块)";
+  const budgetEnd = "\\s*(?:以内|以下|内)?(?![\\d.a-z])";
   const BUDGET_PATTERNS = [
-    /MOP\s*(\d+(?:\.\d+)?)/i,
-    /(?:预算|每餐)\s*[：:为]?\s*(\d+(?:\.\d+)?)/,
-    /(\d+(?:\.\d+)?)\s*(?:澳门元|澳门币|MOP|元|块)\s*(?:以内|以下|内)?/i,
-    /(?:不超过|低于|少于)\s*(\d+(?:\.\d+)?)/
+    new RegExp("(?:预算\\s*[：:为]?|每餐\\s*[：:为]?|不超过|低于|少于|MOP)\\s*(?:不超过\\s*|低于\\s*|少于\\s*|MOP\\s*)?" +
+      budgetAmount + "\\s*" + budgetUnit + "?" + budgetEnd, "gi"),
+    new RegExp(budgetAmount + "\\s*" + budgetUnit + budgetEnd, "gi")
   ];
 
   // 热量、营养素的数量（如“热量不超过600”“少于30克脂肪”）不是预算，识别预算前先去掉。
   const NUTRIENT_AMOUNT = /(?:热量|卡路里|能量|蛋白质?|脂肪|碳水(?:化合物)?|糖)\s*(?:不超过|低于|少于|小于|以内|最多)?\s*\d+(?:\.\d+)?\s*(?:千卡|大卡|卡路里|卡|kcal|毫克|mg|克|g)?/gi;
   const UNIT_AMOUNT = /\d+(?:\.\d+)?\s*(?:千卡|大卡|卡路里|卡|kcal|毫克|mg|克|g)(?![a-z])/gi;
 
-  function parseBudget(raw) {
-    const text = raw.replace(NUTRIENT_AMOUNT, " ").replace(UNIT_AMOUNT, " ");
+  function validBudget(value) {
+    return Number.isFinite(value) && value > 0 && value <= 999;
+  }
+
+  function parseBudget(raw, parsed) {
+    let text = raw.replace(NUTRIENT_AMOUNT, "，").replace(UNIT_AMOUNT, "，")
+      .replace(/不限预算|预算\s*[：:为]?\s*不限/g, "，");
     for (const re of BUDGET_PATTERNS) {
-      const m = text.match(re);
-      if (m) return Number(m[1]);
+      text = text.replace(re, (_, amount) => {
+        const number = amount.normalize("NFKC").replace("−", "-").replace(/\s/g, "");
+        if (/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(number)) {
+          const value = Number(number);
+          parsed.budget = Math.min(parsed.budget ?? Infinity, value);
+          if (!validBudget(value)) parsed.budgetError = BUDGET_ERROR;
+        } else parsed.budgetError = BUDGET_ERROR;
+        return "，";
+      });
     }
-    return null;
+    if (/预算|\bMOP/i.test(text)) parsed.budgetError = BUDGET_ERROR;
+    return text;
   }
 
   // 把“不要”后面的一段拆成多个忌口。“和”只在两边都是清单内食材时才当分隔符，
@@ -87,7 +103,7 @@ const MealQuery = (() => {
     const parsed = { budget: null, excluded: [], sorts: [], tastes: [], labels: [], raw };
     if (!raw) return parsed;
 
-    parsed.budget = parseBudget(raw);
+    const exclusionText = parseBudget(raw, parsed);
 
     const list = excludeList();
     list.forEach((ing) => {
@@ -96,7 +112,7 @@ const MealQuery = (() => {
       }
     });
     const unknown = [];
-    for (const match of raw.matchAll(/(?:不要|别放|不含|不吃|忌口)\s*([^，。；;！!\n]+)/g)) {
+    for (const match of exclusionText.matchAll(/(?:不要|别放|不含|不吃|忌口)\s*([^，。；;！!\n]+)/g)) {
       const found = splitExclusions(match[1].trim(), list);
       found.known.forEach((name) => { if (!parsed.excluded.includes(name)) parsed.excluded.push(name); });
       found.unknown.forEach((name) => { if (!unknown.includes(name)) unknown.push(name); });
@@ -129,8 +145,10 @@ const MealQuery = (() => {
       excluded: [...new Set([...parsed.excluded, ...(preferences.excluded || [])])],
       tastes: [...new Set([...parsed.tastes, ...(preferences.tastes || [])])]
     };
-    if (preferences.budget !== "" && preferences.budget != null && Number.isFinite(Number(preferences.budget))) {
-      merged.budget = Math.min(parsed.budget ?? Infinity, Number(preferences.budget));
+    if (preferences.budget !== "" && preferences.budget != null) {
+      const budget = Number(preferences.budget);
+      if (validBudget(budget)) merged.budget = Math.min(parsed.budget ?? Infinity, budget);
+      else merged.budgetError = BUDGET_ERROR;
     }
     return merged;
   }
@@ -143,8 +161,8 @@ const MealQuery = (() => {
     const rejectReasons = [];
     const hasBudget = maxBudget !== "" && maxBudget != null;
     const budget = Number(maxBudget);
-    if (hasBudget && (!Number.isFinite(budget) || budget <= 0)) {
-      return { list: [], rejectReasons: [], error: "预算须为大于 0 的数字。" };
+    if (hasBudget && !validBudget(budget)) {
+      return { list: [], rejectReasons: [], error: BUDGET_ERROR };
     }
     const list = dishes.filter((dish) => {
       let reason = "";

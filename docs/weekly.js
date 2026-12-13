@@ -22,10 +22,10 @@ const Weekly = (() => {
   function persist() {
     try { save(key, draft); } catch { toast("设备未能保存，当前餐单仍可使用"); }
   }
-  function conditions() {
+  function conditions(input = draft.applied ?? "") {
     const preferences = { ...prefs };
     if (draft.useSavedTastes === false) preferences.tastes = [];
-    return mealConditions(draft.applied ?? "", preferences);
+    return mealConditions(input, preferences);
   }
   // Older menu records have no meal-period metadata. Recognize complete meals
   // by their menu names and use the demo breakfast selection for those slots.
@@ -36,6 +36,7 @@ const Weekly = (() => {
     return complete && served.includes(period);
   }
   function options(period, rules = conditions()) {
+    if (rules.budgetError) return [];
     return DISHES.filter(d => servesDish(d) && d.available === true && ingredientsComplete(d) &&
       isMealForPeriod(d, period) &&
       !dishHasExcluded(d, rules.excluded) && Number.isFinite(d.price) &&
@@ -44,17 +45,20 @@ const Weekly = (() => {
       .sort((a,b) => mealDishScore(b,rules)-mealDishScore(a,rules) || a.price-b.price);
   }
   function generate() {
-    if (!draft.days.length || !draft.input.trim()) return;
+    const input = draft.input.trim();
+    if (!draft.days.length || !input) return;
+    const rules = conditions(input);
+    if (rules.budgetError) { toast(rules.budgetError); return; }
     // 与一句话配餐一致：清单外的忌口无法核对食材，不生成餐单。
-    const unknown = mealConditions(draft.input.trim(), prefs).unknownExclusions;
+    const unknown = rules.unknownExclusions;
     if (unknown) { toast("无法核对忌口「" + unknown.join("、") + "」，请调整输入或向窗口核实食材"); return; }
-    draft.applied = draft.input.trim();
+    draft.applied = input;
     const count = new Map();
     for (const day of dates.filter(d => draft.days.includes(d))) {
       for (const period of Object.keys(periods)) {
         const slot = day + "/" + period;
         if (draft.slots[slot] === "skip") continue;
-        const list = options(period);
+        const list = options(period, rules);
         list.sort((a,b) => (count.get(a.id)||0)-(count.get(b.id)||0));
         const dish = list[0];
         draft.slots[slot] = dish?.id ?? null;
@@ -77,8 +81,7 @@ const Weekly = (() => {
     draw();
     toast("已更新周" + weekdays[dates.indexOf(day)] + periods[period]);
   }
-  function recognized() {
-    const r = conditions();
+  function recognized(r) {
     return [r.budget != null && "每餐 ≤ MOP "+r.budget, ...r.labels, ...r.tastes.filter(t=>!r.labels.includes(t)), ...r.excluded.map(s=>"避开"+s)].filter(Boolean).join(" · ") || "通用搭配（未识别额外条件）";
   }
   function dayCard(day) {
@@ -101,11 +104,12 @@ const Weekly = (() => {
   }
   function draw() {
     const selected = dates.filter(d => draft.days.includes(d));
+    const rules = conditions();
     const pool = [...new Set(Object.keys(periods).flatMap(p => options(p).map(d=>d.id)))];
     view.innerHTML = '<article class="wk"><header class="wk-hero"><a href="#home">‹ 首页</a><h1>本周餐单</h1><div class="wk-range"><strong>'+dates[0].slice(5)+' — '+dates[6].slice(5)+'</strong><div><button data-week="-1" aria-label="上一周">‹</button><button data-week="1" aria-label="下一周">›</button></div></div></header>'+
       '<section><h2>哪几天在食堂吃？</h2><div class="wk-dates">'+dates.map((d,i)=>'<button data-wk-day="'+d+'" aria-pressed="'+selected.includes(d)+'"><small>周'+weekdays[i]+'</small><b>'+Number(d.slice(8))+'</b></button>').join("")+'</div></section>'+
       '<section><label for="wk-input">本周想怎么吃？</label>'+(prefs.tastes?.length ? '<label><input type="checkbox" data-saved-tastes '+(draft.useSavedTastes === false ? '' : 'checked')+'> 沿用已保存的口味（'+esc(prefs.tastes.join('、'))+'）</label>' : '')+'<textarea id="wk-input" rows="2" placeholder="每餐 MOP 20 以内，高蛋白，不要鸡蛋和葱">'+esc(draft.input)+'</textarea><button id="wk-generate" '+(!selected.length||!draft.input.trim()?"disabled":"")+'>'+ (draft.applied===null?"生成":"重新生成")+selected.length+' 天餐单</button><small>本地规则配餐 · 演示菜单</small></section>'+
-      (draft.applied!==null?'<p class="wk-rules">已采用 · '+esc(recognized())+'</p>':'')+
+      (draft.applied!==null?'<p class="wk-rules">'+esc(rules.budgetError || "已采用 · " + recognized(rules))+'</p>':'')+
       selected.map(dayCard).join("")+
       (undo?'<button class="wk-undo" data-undo>撤销上次换餐</button>':'')+
       (draft.applied!==null && selected.length?'<section><h2>备选菜</h2><p>按住手柄拖入餐格，或轻点餐格选菜。</p><div class="wk-pool">'+pool.map(id=>{const d=dishById(id);return '<div><span>'+esc(d.name)+' <small>MOP '+d.price+'</small></span><button data-drag="'+id+'" aria-label="拖动'+esc(d.name)+'">⠿</button></div>';}).join("")+(pool.length?'':'当前条件下暂无备选菜。')+'</div></section>':'')+

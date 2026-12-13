@@ -45,11 +45,12 @@ test('filter 预算边界值：菜价 = 预算通过，菜价 = 预算 + 0.01 �
   assert.deepEqual(MealQuery.filter([dish({ name: 'E', price: 20.01 })], { maxBudget: 20 }).rejectReasons, ['【E】超出预算']);
 });
 
-test('filter 预算无效值：0、负数、非数字都返回错误；0.01 为最小有效值', () => {
-  for (const bad of [0, '0', -1, 'abc']) {
+test('filter 预算无效值：0、负数、超上限和非数字都返回错误', () => {
+  for (const bad of [0, '0', -1, 'abc', 1000]) {
     assert.match(MealQuery.filter([dish()], { maxBudget: bad }).error, /大于 0/, String(bad));
   }
   assert.equal(MealQuery.filter([dish({ price: 0.01 })], { maxBudget: 0.01 }).list.length, 1);
+  assert.equal(MealQuery.filter([dish()], { maxBudget: 999 }).list.length, 1);
 });
 
 /* ---------- 策略：每个策略的计算分支 ---------- */
@@ -182,6 +183,29 @@ test('预算识别：热量、营养素的数量不会被当成预算', () => {
     ['MOP 25 低于500kcal', 25]
   ];
   for (const [text, budget] of cases) assert.equal(MealQuery.parse(text).budget, budget, text);
+});
+
+test('预算识别：无效金额拒绝配餐，不能用已保存预算或后面的金额替代', () => {
+  for (const text of ['预算 -20元', '−20元以内', 'MOP - 20', '预算abc，20元', '预算20abc', '预算20.1.2元', '预算1,000', '预算0', '预算1000']) {
+    const parsed = MealQuery.parse(text);
+    assert.match(parsed.budgetError, /大于 0 .*999/, text);
+    assert.equal(MealQuery.withPreferences(parsed, { budget: '25' }).budgetError, parsed.budgetError);
+  }
+  assert.equal(MealQuery.parse('预算999').budget, 999);
+  assert.equal(MealQuery.parse('预算.5元').budget, 0.5);
+  assert.equal(MealQuery.parse('预算30，每餐25元').budget, 25);
+  assert.equal(MealQuery.parse('预算不限，不要葱').budgetError, undefined);
+});
+
+test('预算和忌口可以改变顺序，清单外的食材仍需提示', () => {
+  for (const text of ['不要葱 预算20', '预算20 不要葱', '不要葱 20元以内', '不要葱 每餐 MOP 20 以内']) {
+    const parsed = MealQuery.parse(text);
+    assert.equal(parsed.budget, 20, text);
+    assert.deepEqual(parsed.excluded, ['葱'], text);
+    assert.equal(parsed.unknownExclusion, undefined, text);
+  }
+  assert.deepEqual(MealQuery.parse('不要榴莲 预算20').unknownExclusions, ['榴莲']);
+  assert.deepEqual(MealQuery.parse('不要葱 预算20 不吃鸡蛋').excluded, ['葱', '鸡蛋']);
 });
 
 test('忌口拆分：“和”只在两边都是清单食材时才拆开；清单外的全部报告', () => {
