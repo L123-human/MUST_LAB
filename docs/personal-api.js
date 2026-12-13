@@ -32,11 +32,11 @@ const PersonalApi = (() => {
     async change(action, dishId, value) {
       if (!active()) throw new Error("请先开启本地演示。");
       const key = userKey();
-      const dishes = action === "unfavorite" || action === "clear-feedback" ? DISHES : (await MenuApi.read()).dishes;
-      const result = PersonalRecords.change(readState(), action, dishId, value, dishes);
-      if (result.error) throw new Error(result.error);
-      // 读菜单期间如果切换了账号，不把记录写进另一个账号。
+      const menu = await MenuApi.read().catch(() => null);
       if (key !== userKey()) throw new Error("账号已切换，本次操作未保存。");
+      if (!Array.isArray(menu?.dishes)) throw new Error("菜单读取失败，原记录未改变。请重试。");
+      const result = PersonalRecords.change(readState(), action, dishId, value, menu.dishes);
+      if (result.error) throw new Error(result.error);
       try { localStorage.setItem(key, JSON.stringify(result.state)); }
       catch (_) { throw new Error("保存失败，原记录未改变。请检查浏览器存储空间或权限。"); }
       return result.state;

@@ -211,17 +211,26 @@ test('getRecommendation accepts strategies and returns parts for each selected s
   }
 });
 
-test('removed dishes retain records and allow independent cleanup but reject new feedback', async () => {
+test('removed dishes keep all records and reject every write even if the page still shows the dish', async () => {
   const a = await app();
-  await a.act('await setDemo(true); await changePersonal("favorite", 1); await changePersonal("text", 1, "keep"); fixtureMenu.dishes.splice(0, 1); await route(); renderFavorites()');
+  await a.act('await setDemo(true); await changePersonal("favorite", 1); await changePersonal("mark", 1, "like"); await changePersonal("text", 1, "keep")');
+  const saved = a.stored.get('canteen_personal_demo_v1');
+  a.run('const [removed] = fixtureMenu.dishes.splice(0, 1)');
+  assert.ok(a.run('dishById(1)'));
+  for (const [action, value] of [['favorite'], ['unfavorite'], ['mark', ''], ['mark', 'not-interested'], ['text', 'new'], ['clear-feedback']]) {
+    await assert.rejects(a.run(`PersonalApi.change(${JSON.stringify(action)}, 1, ${JSON.stringify(value)})`), /找不到/);
+    assert.equal(a.stored.get('canteen_personal_demo_v1'), saved);
+  }
+  await a.act('location.hash = "#favorites"; await route()');
   const html = a.element('#view').innerHTML;
   assert.match(html, /菜品 #1 已不在菜单中/);
-  assert.match(html, /data-personal="unfavorite"/);
-  assert.match(html, /data-personal="clear-feedback"/);
-  assert.equal(await a.run('changePersonal("mark", 1, "like")'), false);
-  assert.equal(await a.run('changePersonal("text", 1, "new")'), false);
-  assert.equal(await a.run('changePersonal("favorite", 1)'), false);
+  assert.match(html, /保留原记录.*无法修改/);
+  assert.match(html, /keep/);
+  assert.doesNotMatch(html, /data-personal="(?:unfavorite|clear-feedback)"/);
+  await a.act('fixtureMenu.dishes.push({ ...removed, available: false }); await route()');
+  assert.match(a.element('#view').innerHTML, /暂不可售/);
   assert.equal(await a.run('changePersonal("unfavorite", 1)'), true);
+  assert.equal(a.run('personal.favorites.length'), 0);
   assert.equal(a.run('personal.feedback[1].text'), 'keep');
   assert.equal(await a.run('changePersonal("clear-feedback", 1)'), true);
   assert.equal(a.run('Object.keys(personal.feedback).length'), 0);
@@ -238,10 +247,10 @@ test('mock API requires demo opt-in and validates direct writes without changing
   await assert.rejects(a.run('PersonalApi.change("text", 1, "字".repeat(201))'), /最多 200/);
   await assert.rejects(a.run('PersonalApi.change("mark", 999, "like")'), /找不到/);
   assert.equal(a.stored.get('canteen_personal_demo_v1'), full);
-  await a.run('PersonalApi.change("unfavorite", 101)');
-  const saved = await a.run('PersonalApi.change("favorite", 1)');
+  a.stored.set('canteen_personal_demo_v1', JSON.stringify({ favorites: [1], feedback: {} }));
+  const saved = await a.run('PersonalApi.change("favorite", 2)');
   saved.favorites.length = 0;
-  assert.equal((await a.run('PersonalApi.read()')).favorites.length, 20);
+  assert.equal((await a.run('PersonalApi.read()')).favorites.length, 2);
   await a.run('setDemo(false)');
   await assert.rejects(a.run('PersonalApi.read()'), /开启本地演示/);
 });
@@ -298,6 +307,8 @@ test('menu mock returns independent samples with explicit demo availability and 
   const next = await vm.runInContext('MenuApi.read()', context);
   assert.equal(next.dishes[0].price, 18);
   assert.equal(next.stalls[0].name, '川湘小炒');
+  context.localStorage = { getItem: key => key === 'canteen_dishes' ? '[]' : null };
+  assert.equal((await vm.runInContext('MenuApi.read()', context)).dishes.length, 0);
 });
 
 test('menu refresh updates favorite prices and ranking; writes check current menu IDs', async () => {
@@ -316,9 +327,13 @@ test('menu refresh updates favorite prices and ranking; writes check current men
 
 test('menu read failure keeps personal records and supports retry without false deletions', async () => {
   const a = await app();
-  await a.act('await setDemo(true); await changePersonal("favorite", 13); location.hash = "#favorites"');
+  await a.act('await setDemo(true); await changePersonal("favorite", 13); await changePersonal("text", 13, "keep"); location.hash = "#favorites"');
   const saved = a.stored.get('canteen_personal_demo_v1');
-  await a.act('MenuApi.read = async () => { throw new Error("offline"); }; await route()');
+  a.run('MenuApi.read = async () => { throw new Error("offline"); }');
+  for (const action of ['unfavorite', 'clear-feedback']) {
+    await assert.rejects(a.run(`PersonalApi.change("${action}", 13)`), /菜单读取失败.*重试/);
+  }
+  await a.run('route()');
   assert.match(a.element('#view').innerHTML, /菜单读取失败/);
   assert.doesNotMatch(a.element('#view').innerHTML, /已不在菜单中/);
   assert.equal(await a.run('changePersonal("favorite", 1)'), false);
@@ -326,6 +341,7 @@ test('menu read failure keeps personal records and supports retry without false 
   await a.act('MenuApi.read = async () => JSON.parse(JSON.stringify(fixtureMenu)); await route()');
   assert.match(a.element('#view').innerHTML, /清汤牛腩粉/);
   assert.equal(a.run('personal.favorites.join()'), '13');
+  assert.equal(await a.run('changePersonal("unfavorite", 13)'), true);
 });
 
 test('late menu responses cannot overwrite a newer refresh', async () => {
