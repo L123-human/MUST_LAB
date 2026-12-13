@@ -41,5 +41,7 @@
 
 - [前端开发说明](docs/README.md)
 - [三层架构与健康推荐规则](docs/ARCHITECTURE.md)
+- [硬性筛选判定表、判定树与类图](docs/DESIGN.md)
 - [学生与管理员用例图](docs/assets/use-cases.svg)
+- [推荐页（策略勾选与分项得分）](recommend/index.html)
 - [共享菜单服务与常见问题](server/README.md)

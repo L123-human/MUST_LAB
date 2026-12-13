@@ -199,6 +199,18 @@ test('selected taste priority and feedback removal use the shared recommendation
   assert.equal(a.run('visibleDishes()[0].score'), 1);
 });
 
+test('getRecommendation accepts strategies and returns parts for each selected strategy', async () => {
+  const a = await app();
+  const result = a.run(`getRecommendation(DISHES.filter(d => d.available && d.verified), { preferredTastes: ["清淡"] }, personal, { strategies: ["taste", "high_protein"] })`);
+  assert.ok(result.list.length > 0);
+  for (const dish of result.list) {
+    assert.ok(Object.prototype.hasOwnProperty.call(dish.parts, 'taste'));
+    assert.ok(Object.prototype.hasOwnProperty.call(dish.parts, 'high_protein'));
+    assert.equal(Object.keys(dish.parts).join(), 'taste,high_protein');
+    assert.equal(dish.score, dish.parts.taste + dish.parts.high_protein);
+  }
+});
+
 test('removed dishes retain records and allow independent cleanup but reject new feedback', async () => {
   const a = await app();
   await a.act('await setDemo(true); await changePersonal("favorite", 1); await changePersonal("text", 1, "keep"); fixtureMenu.dishes.splice(0, 1); await route(); renderFavorites()');
