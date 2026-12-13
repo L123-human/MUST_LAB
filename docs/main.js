@@ -1941,6 +1941,6 @@ document.body.addEventListener("submit", e => {
   const result = recommendMealPlan(dishes.filter(servesDish),ui.mealQuery,prefs);
   ui.mealRan=true; ui.mealResult=result; ui.mealError=result.error || "";
   const r=result.parsed;
-  ui.recognized=[r.budget!=null && "整餐预算 "+formatMopAmount(r.budget),...r.labels,...r.excluded.map(i=>"避开"+i)].filter(Boolean).join(" · ");
+  ui.recognized=[!r.budgetError && r.budget!=null && "整餐预算 "+formatMopAmount(r.budget),...r.labels,...r.excluded.map(i=>"避开"+i)].filter(Boolean).join(" · ");
   renderHome();
 });

@@ -28,6 +28,7 @@ function recommendMealPlan(dishes, text, preferences) {
     return { ok: false, parsed, error: "请先输入需求，例如「预算15、低脂、增肌、不要香菜」。", cause: "empty" };
   }
 
+  if (parsed.budgetError) return { ok: false, parsed, error: parsed.budgetError, cause: "budget" };
   if (parsed.unknownExclusion) return {ok:false, parsed, cause:"exclude", error:"无法核对忌口「"+parsed.unknownExclusion+"」，请调整输入或向窗口核实食材。"};
   let pool = dishes.filter((d) => d.available === true);
   const incompleteSkipped = [];

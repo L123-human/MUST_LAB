@@ -49,6 +49,12 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/docs';
     await page.getByText('演示菜单：菜品、价格、供应及核验状态均为模拟。', { exact: true }).waitFor();
     await visit('home');
     assert.equal(await page.locator('.dish').count(), 5);
+    await page.locator('#mealQuery').fill('预算-20元');
+    await page.locator('#single-form button').click();
+    assert.match(await page.locator('.meal-empty').textContent(), /大于 0 .*999/);
+    await page.locator('#mealQuery').fill('不要葱 预算20');
+    await page.locator('#single-form button').click();
+    assert.match(await page.locator('.meal-result').textContent(), /忌口 葱/);
 
     // 本周排餐：只换午餐，刷新后保留。
     await page.locator('.week-entry').click();
@@ -61,6 +67,10 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/docs';
     const slots = page.locator('.wk-slot strong');
     const meals = await slots.allTextContents();
     assert.equal(meals.length, 3);
+    await page.locator('#wk-input').fill('预算abc');
+    await generate.click();
+    assert.match(await page.locator('#toast').textContent(), /大于 0 .*999/);
+    assert.deepEqual(await slots.allTextContents(), meals);
     const candidates = await page.locator('.wk-pool span').allTextContents();
     for (const meal of meals) assert.ok(candidates.some(d => d.startsWith(meal + ' ')), meal);
     await page.locator('[data-slot$="/lunch"]').click();
