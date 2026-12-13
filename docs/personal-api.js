@@ -14,7 +14,8 @@ const PersonalApi = (() => {
   function active() {
     return loggedIn() || demo();
   }
-  function readState() {
+  function readPersonalState(isCurrentSession) {
+    if (isCurrentSession && !isCurrentSession()) throw new Error("会话已结束，本次操作未保存。");
     if (!active()) throw new Error("请先开启本地演示。");
     try {
       const raw = localStorage.getItem(userKey());
@@ -28,8 +29,9 @@ const PersonalApi = (() => {
   return {
     get storageKey() { return userKey(); },
     sessionKey, active, loggedIn, demo,
-    async read() { return readState(); },
-    async change(action, dishId, value) {
+    async read() { return readPersonalState(); },
+    async change(action, dishId, value, isCurrentSession) {
+      const readState = () => readPersonalState(isCurrentSession);
       if (!active()) throw new Error("请先开启本地演示。");
       const key = userKey();
       const menu = await MenuApi.read().catch(() => null);

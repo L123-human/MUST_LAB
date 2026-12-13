@@ -69,9 +69,9 @@ async function app() {
     return elements.get(id);
   };
   const context = vm.createContext({ mealLoading: { start() {}, finish() {} }, console, setTimeout: () => 0, clearTimeout() {},
-    location: { hash: '' }, window: { addEventListener() {} },
+    location: { hash: '' }, window: { addEventListener() {} }, crypto: globalThis.crypto, TextEncoder,
     document: { querySelector: element, querySelectorAll: () => [], documentElement: { dataset: {} }, body: { addEventListener() {} } },
-    localStorage: { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, v) },
+    localStorage: { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, v), removeItem: (k) => stored.delete(k) },
     sessionStorage: { getItem: (k) => session.get(k) ?? null, setItem: (k, v) => session.set(k, v), removeItem: (k) => session.delete(k) }
   });
   for (const file of ['menu.js', 'account.js', 'personal.js', 'personal-api.js', 'meal-query.js', 'recommendation.js', 'single-meal.js', 'main.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, file), 'utf8'), context);
@@ -261,6 +261,29 @@ test('mock API requires demo opt-in and validates direct writes without changing
   await assert.rejects(a.run('PersonalApi.read()'), /开启本地演示/);
 });
 
+test('two pending saves at 19 favorites add only one dish and preserve feedback', async () => {
+  const a = await app();
+  await a.run('setDemo(true)');
+  const favorites = Array.from({ length: 19 }, (_, i) => i + 1);
+  const feedback = { 1: { mark: 'like', text: 'keep' } };
+  a.stored.set('canteen_personal_demo_v1', JSON.stringify({ favorites, feedback }));
+  a.run(`
+    for (let id = 14; id <= 21; id++) fixtureMenu.dishes.push({ ...fixtureMenu.dishes[0], id });
+    const reads = [];
+    MenuApi.read = () => new Promise(resolve => reads.push(resolve));
+  `);
+  const requests = Promise.allSettled([
+    a.run('PersonalApi.change("favorite", 20)'),
+    a.run('PersonalApi.change("favorite", 21)')
+  ]);
+  a.run('reads[1](fixtureMenu); reads[0](fixtureMenu)');
+  const [older, newer] = await requests;
+  assert.equal(newer.status, 'fulfilled');
+  assert.equal(older.status, 'rejected');
+  assert.match(older.reason.message, /最多收藏 20/);
+  assert.deepEqual(JSON.parse(a.stored.get('canteen_personal_demo_v1')), { favorites: [...favorites, 21], feedback });
+});
+
 test('late reads cannot overwrite newer records or restore data after demo exit', async () => {
   const a = await app();
   await a.run('setDemo(true)');
@@ -298,6 +321,27 @@ test('pending saves reject duplicate clicks, recover from failure and ignore an 
   assert.equal(await pending, false);
   assert.equal(a.run('personal.favorites.length'), 0);
   assert.equal(a.run('personalSaving'), false);
+});
+
+test('logging out and back into the same account discards a pending write and permits a new one', async () => {
+  const a = await app();
+  await a.run('Account.register("student", "test1234")');
+  a.run(`
+    const read = MenuApi.read;
+    let finishRead;
+    MenuApi.read = () => {
+      MenuApi.read = read;
+      return new Promise(resolve => { finishRead = () => resolve(fixtureMenu); });
+    };
+  `);
+  const pending = a.run('changePersonal("favorite", 1)');
+  assert.equal(await a.run('changePersonal("favorite", 1)'), false);
+  await a.act('Account.logout(); await Account.login("student", "test1234"); finishRead()');
+  assert.equal(await pending, false);
+  const key = a.run('PersonalApi.storageKey');
+  assert.equal(a.stored.get(key), undefined);
+  assert.equal(await a.run('changePersonal("favorite", 1)'), true);
+  assert.deepEqual(JSON.parse(a.stored.get(key)).favorites, [1]);
 });
 
 test('menu mock returns independent samples with explicit demo availability and verification', async () => {
