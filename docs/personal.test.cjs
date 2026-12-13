@@ -187,6 +187,12 @@ test('shared recommendation rejects unavailable, unverified, excluded and unknow
   assert.equal(a.run('visibleDishes().length'), 0);
 });
 
+test('single meal requires verified ingredients even without exclusions', async () => {
+  const a = await app();
+  assert.equal(a.run(`recommendMealPlan([{ ...dishById(5), ingredients: [] }, dishById(11)], "素食").ok`), false);
+  assert.equal(a.run(`recommendMealPlan(DISHES.filter(d => [9, 11].includes(d.id)), "预算25，素食").dishes.map(d => d.id).join()`), '9');
+});
+
 test('selected taste priority and feedback removal use the shared recommendation result', async () => {
   const a = await app();
   await a.act(`fixtureMenu.dishes.forEach(d => { d.available = true; d.verified = true; });

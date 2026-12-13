@@ -18,10 +18,12 @@ test('filter 分支：暂不可供应 / 可售状态待确认 / 食材待核验'
   const { list, rejectReasons } = MealQuery.filter([
     dish({ id: 1, name: 'A', available: false }),
     dish({ id: 2, name: 'B', available: undefined }),
-    dish({ id: 3, name: 'C', verified: false })
+    dish({ id: 3, name: 'C', verified: false }),
+    dish({ id: 4, name: 'D', ingredients: [] }),
+    dish({ id: 5, name: 'E', ingredients: ['鸡肉', '  '] })
   ]);
   assert.equal(list.length, 0);
-  assert.deepEqual(rejectReasons, ['【A】暂不可供应', '【B】可售状态待确认', '【C】食材待核验']);
+  assert.deepEqual(rejectReasons, ['【A】暂不可供应', '【B】可售状态待确认', '【C】食材待核验', '【D】食材待核验', '【E】食材待核验']);
 });
 
 test('filter 分支：忌口按“互相包含”判断（花生 排除 花生油），与配餐一致', () => {

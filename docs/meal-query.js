@@ -149,7 +149,7 @@ const MealQuery = (() => {
     const list = dishes.filter((dish) => {
       let reason = "";
       if (dish.available !== true) reason = dish.available === false ? "暂不可供应" : "可售状态待确认";
-      else if (dish.verified !== true) reason = "食材待核验";
+      else if (!ingredientsComplete(dish)) reason = "食材待核验";
       else if (hasExcluded(dish, excludeIngredients)) reason = "包含被排除食材";
       else if (hasBudget && (!Number.isFinite(dish.price) || dish.price < 0)) reason = "价格待确认";
       else if (hasBudget && dish.price > budget) reason = "超出预算";

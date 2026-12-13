@@ -29,19 +29,14 @@ function recommendMealPlan(dishes, text, preferences) {
   }
 
   if (parsed.unknownExclusion) return {ok:false, parsed, cause:"exclude", error:"无法核对忌口「"+parsed.unknownExclusion+"」，请调整输入或向窗口核实食材。"};
-  let pool = dishes.filter((d) => d.available === true);
   const incompleteSkipped = [];
-  const excludedHits = [];
-
-  if (parsed.excluded.length) {
-    const next = [];
-    pool.forEach((d) => {
-      if (!ingredientsComplete(d)) { incompleteSkipped.push(d); return; }
-      if (dishHasExcluded(d, parsed.excluded)) { excludedHits.push(d); return; }
-      next.push(d);
-    });
-    pool = next;
-  }
+  const verified = dishes.filter((d) => {
+    if (d.available !== true) return false;
+    if (ingredientsComplete(d)) return true;
+    incompleteSkipped.push(d);
+    return false;
+  });
+  let pool = verified.filter((d) => !dishHasExcluded(d, parsed.excluded));
 
   const beforeBudget = pool.length;
   if (parsed.budget != null) {
@@ -54,13 +49,13 @@ function recommendMealPlan(dishes, text, preferences) {
     if (parsed.budget != null && beforeBudget > 0) {
       cause = "budget";
       error = "预算 " + formatMopAmount(parsed.budget) + " 内没有可售菜品，请提高预算或放宽偏好。";
-    } else if (parsed.excluded.length && (incompleteSkipped.length || excludedHits.length)) {
+    } else if (parsed.excluded.length && (incompleteSkipped.length || verified.length)) {
       cause = "exclude";
       error = "按忌口「" + parsed.excluded.join("、") + "」筛选后没有可推荐菜品。";
       if (incompleteSkipped.length) {
         error += " 另有 " + incompleteSkipped.length + " 道因「食材待确认」未纳入声称符合忌口的推荐。";
       }
-    }
+    } else if (incompleteSkipped.length) error = "当前没有食材已核验的可售菜品可搭配。";
     return { ok: false, parsed, error, cause, incompleteSkipped };
   }
 

@@ -120,7 +120,8 @@ async function runRecommend(){
     if (request !== recommendationRequest) return;
     document.getElementById("menu-status").textContent = menu.mock ? "演示菜单：菜品、价格、供应及核验状态均为模拟。" : "";
     document.getElementById("feedback-status").textContent = status;
-    const res = getRecommendation(menu.dishes, prefs, records, { strategies, ctx });
+    const dishes = menu.dishes.filter(dish => activeStall(dish.stall, menu.stalls));
+    const res = getRecommendation(dishes, prefs, records, { strategies, ctx });
     const outDom = document.getElementById("output");
     const escape = value => {
         const el = document.createElement("span");
