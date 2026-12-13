@@ -93,6 +93,26 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/docs';
     assert.ok((await page.locator('.log-item').textContent()).includes('735 kcal'));
     await page.locator('[data-del]').click();
     assert.equal(await page.locator('.log-item').count(), 0);
+
+    // 在另一标签页停用摊位，学生首页刷新后仍有其他摊位的推荐。
+    await visit('home');
+    const cards = page.locator('#homeRecommendations .dish');
+    const fromStall = cards.filter({ hasText: '川湘小炒' });
+    await fromStall.first().waitFor();
+    await second.goto(base + '/#admin', { waitUntil: 'domcontentloaded' });
+    await second.locator('[data-role="admin"]').click();
+    await second.getByRole('link', { name: '摊位管理' }).click();
+    const toggle = second.locator('.admin-row').filter({ hasText: '川湘小炒' }).locator('[data-stall-active]');
+    second.once('dialog', dialog => dialog.accept());
+    await toggle.click();
+    assert.equal(await toggle.textContent(), '恢复营业');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await cards.first().waitFor();
+    assert.equal(await fromStall.count(), 0);
+    await toggle.click();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await fromStall.first().waitFor();
+
     await visit('dish/13');
     await page.getByRole('button', { name: '收藏这道菜', exact: true }).click();
     await visit('favorites');
