@@ -1142,13 +1142,14 @@ function renderFavorites() {
     const d = dishById(id);
     const item = personal.feedback[id] || { mark: "", text: "" };
     const title = d ? '<a href="#dish/' + id + '"><strong>' + esc(d.name) + '</strong></a>' : '<strong>菜品 #' + id + ' 已不在菜单中</strong>';
-    const info = d ? esc(STALLS[d.stall].name) + ' · ' + (Number.isFinite(d.price) ? formatMopAmount(d.price) : '价格待确认') + ' · ' + esc(dishStatus(d)) : '原记录保留，可取消收藏或清除反馈。';
+    const info = d ? esc(STALLS[d.stall].name) + ' · ' + (Number.isFinite(d.price) ? formatMopAmount(d.price) : '价格待确认') + ' · ' + esc(dishStatus(d)) : '保留原记录，菜品缺失时无法修改。';
     return '<article class="panel personal-record">' + title + '<p class="meta">' + info + '</p>' +
       '<p>' + (item.mark === 'like' ? '已点赞' : item.mark === 'not-interested' ? '不感兴趣' : '未标记') + '</p>' +
       (item.text ? '<p class="feedback-copy">' + esc(item.text) + '</p>' : '') +
-      '<div class="personal-actions">' + (d ? '<a class="btn btn-soft" href="#dish/' + id + '">查看与编辑</a>' : '') +
-      (isFavorite ? '<button class="btn btn-ghost" type="button" data-personal="unfavorite" data-id="' + id + '">取消收藏</button>' : '') +
-      (personal.feedback[id] ? '<button class="btn btn-ghost" type="button" data-personal="clear-feedback" data-id="' + id + '">清除全部反馈</button>' : '') + '</div></article>';
+      (d ? '<div class="personal-actions"><a class="btn btn-soft" href="#dish/' + id + '">查看与编辑</a>' +
+        (isFavorite ? '<button class="btn btn-ghost" type="button" data-personal="unfavorite" data-id="' + id + '">取消收藏</button>' : '') +
+        (personal.feedback[id] ? '<button class="btn btn-ghost" type="button" data-personal="clear-feedback" data-id="' + id + '">清除全部反馈</button>' : '') + '</div>' : '') +
+      '</article>';
   }
   html += '<div class="section-head"><h2>我的收藏</h2><a href="#menu">浏览菜单</a></div>' +
     (personal.favorites.length ? personal.favorites.map((id) => recordCard(id, true)).join('') : '<div class="empty"><strong>还没有收藏</strong>进入菜品详情，收藏想再次查看的菜。</div>');

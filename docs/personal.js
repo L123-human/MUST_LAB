@@ -16,9 +16,7 @@ const PersonalRecords = (() => {
   }
 
   function change(state, action, id, value, dishes) {
-    const removing = (action === "unfavorite" && state.favorites.includes(id)) ||
-      (action === "clear-feedback" && !!state.feedback[id]);
-    if (!Number.isSafeInteger(id) || (!dishes.some((d) => d.id === id) && !removing)) {
+    if (!Number.isSafeInteger(id) || !dishes.some((d) => d.id === id)) {
       return { error: "找不到这道菜，未保存操作。" };
     }
     const next = { favorites: state.favorites.slice(), feedback: { ...state.feedback } };
