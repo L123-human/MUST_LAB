@@ -63,3 +63,7 @@ R8 包含两种通过情况：未设预算（C6、C7 均为 N，因为没有预�
 | `nutrition_gap` | NutritionGapStrategy | 热量在今日剩余额度内 +1，否则 −1；蛋白缺口 ≥ 20g 且菜品蛋白 ≥ 25g 再 +1 |
 
 以上数值来自 `MealQuery.RULES`，是项目演示规则。
+
+## 登录后收藏一道菜
+
+![登录与收藏顺序图](assets/favorite-sequence.svg)
