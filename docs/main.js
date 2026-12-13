@@ -1080,7 +1080,7 @@ async function changePersonal(action, id, value) {
   const session = personalSession;
   document.querySelectorAll("[data-personal]").forEach(button => { button.disabled = true; });
   try {
-    const saved = await PersonalApi.change(action, id, value);
+    const saved = await PersonalApi.change(action, id, value, () => session === personalSession);
     if (session !== personalSession) return false;
     personalRequest++;
     personal = saved;
