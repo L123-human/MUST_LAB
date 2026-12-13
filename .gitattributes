@@ -1,0 +1,7 @@
+# 统一使用 LF 换行，避免 Windows 与其他系统之间出现“整个文件都被修改”的差异（见 docs/RISKS.md R7）
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.mp4 binary
+*.svg text eol=lf
