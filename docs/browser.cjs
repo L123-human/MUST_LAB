@@ -12,10 +12,13 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/docs';
     // 不依赖外部字体服务。
     await context.route('https://fonts.**/*', route => route.abort());
     const visit = async hash => { await page.goto(base + '/#' + hash, { waitUntil: 'domcontentloaded' }); await page.locator('#view').waitFor(); };
-    await visit('favorites');
+    await visit('menu');
+    await page.locator('[data-open-onboarding]').click();
     await page.locator('.welcome-dialog[open]').waitFor();
     await page.locator('[data-welcome-skip]').click();
     assert.equal(await page.evaluate(() => localStorage.getItem('canteen_prefs')), null);
+    assert.equal(await page.locator('.dish').count(), 13);
+    await visit('favorites');
     await page.getByRole('heading', { name: '请登录后使用' }).waitFor();
     assert.equal(await page.evaluate(() => localStorage.getItem('canteen_personal_demo_v1')), null);
 
@@ -43,11 +46,31 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/docs';
     await visit('favorites');
     await page.locator('#startPersonalDemo').click();
     await page.getByText('还没有收藏', { exact: true }).waitFor();
-    await visit('menu');
-    assert.equal(await page.locator('.dish').count(), 13);
-    await visit('home');
     await page.getByText('演示菜单：菜品、价格、供应及核验状态均为模拟。', { exact: true }).waitFor();
+    await visit('home');
     assert.equal(await page.locator('.dish').count(), 5);
+
+    // 本周排餐：只换午餐，刷新后保留。
+    await page.locator('.week-entry').click();
+    const generate = page.locator('#wk-generate');
+    assert.ok(await generate.isDisabled());
+    await page.locator('[data-wk-day]').first().click();
+    await page.locator('#wk-input').fill('预算20，高蛋白');
+    await generate.click();
+    assert.match(await page.locator('.wk-rules').textContent(), /MOP 20.*高蛋白/);
+    const slots = page.locator('.wk-slot strong');
+    const meals = await slots.allTextContents();
+    assert.equal(meals.length, 3);
+    const candidates = await page.locator('.wk-pool span').allTextContents();
+    for (const meal of meals) assert.ok(candidates.some(d => d.startsWith(meal + ' ')), meal);
+    await page.locator('[data-slot$="/lunch"]').click();
+    const choice = page.locator('[data-choice] strong').filter({ hasNotText: meals[1] }).first();
+    const updated = [meals[0], await choice.textContent(), meals[2]];
+    await choice.click();
+    assert.deepEqual(await slots.allTextContents(), updated);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    assert.deepEqual(await slots.allTextContents(), updated);
+
     await visit('dish/13');
     await page.evaluate(() => {
       const change = PersonalApi.change;
@@ -197,7 +220,7 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/docs';
     updatedMenu.dishes.find(d => d.id === 13).price = 25;
     await applyMenu();
     await page.locator('#refreshMenu').click();
-    assert.match(await page.locator('.personal-record').textContent(), /¥25\.00/);
+    assert.match(await page.locator('.personal-record').textContent(), /MOP 25\.00/);
     await recommendationPage.locator('#inpTaste').fill('清淡,汤水,高蛋白');
     await recommendationPage.getByRole('button', { name: '生成推荐' }).click();
     assert.match(await recommendationPage.locator('.item').first().textContent(), /ID:13｜价格：25\.00元/);
@@ -232,6 +255,6 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/docs';
     await page.getByRole('button', { name: '清除全部反馈', exact: true }).click();
     assert.equal(await page.locator('.personal-record').count(), 0);
     assert.deepEqual(errors, []);
-    console.log('PASS: onboarding, guest/demo boundaries, favorites, marks/undo, drafts, text limits/escaping, reload, cross-tab sync, responsive widths, diet logs, shared C/D ranking, mock save failure, B menu refresh/failure/retry, price/status updates, stale record cleanup, no page errors.');
+    console.log('PASS: onboarding, weekly plan/swap, guest/demo boundaries, favorites, marks/undo, drafts, text limits/escaping, reload, cross-tab sync, responsive widths, diet logs, shared C/D ranking, mock save failure, B menu refresh/failure/retry, price/status updates, stale record cleanup, no page errors.');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exit(1); });
