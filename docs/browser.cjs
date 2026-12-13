@@ -22,7 +22,13 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/docs';
     await page.getByRole('heading', { name: '请登录后使用' }).waitFor();
     assert.equal(await page.evaluate(() => localStorage.getItem('canteen_personal_demo_v1')), null);
 
-    // 两个账号共用同一浏览器，重新登录后只能看到各自的收藏。
+    // 另一标签页保持在试用详情页，切换账号时不能带入上个账号的反馈。
+    const detail = await context.newPage();
+    detail.on('pageerror', e => errors.push(e.message));
+    await detail.goto(base + '/#favorites', { waitUntil: 'domcontentloaded' });
+    await detail.locator('#startPersonalDemo').click();
+    await detail.goto(base + '/#dish/1', { waitUntil: 'domcontentloaded' });
+    const feedback = detail.locator('#feedbackText');
     await visit('account');
     for (const action of ['注册新账号', '登录']) {
       for (const [name, id, dish] of [['student_a', 1, '农家小炒肉'], ['student_b', 2, '麻婆豆腐']]) {
@@ -39,10 +45,19 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/docs';
         }
         await page.getByText('账号 ' + name + ' ·').waitFor();
         assert.deepEqual(await page.locator('.personal-record strong').allTextContents(), [dish]);
+        await detail.getByText('账号 ' + name + ' ·').waitFor();
+        assert.equal(await feedback.inputValue(), action === '登录' && name === 'student_a' ? 'A 的反馈' : '');
+        if (action === '注册新账号') {
+          await feedback.fill(name === 'student_a' ? 'A 的反馈' : 'B 的草稿');
+          if (name === 'student_a') await detail.locator('[data-personal="text"]').click();
+        }
         await visit('account');
         await page.locator('#logoutBtn').click();
+        await detail.getByText('试用模式 ·').waitFor();
+        assert.equal(await feedback.inputValue(), '');
       }
     }
+    await detail.close();
     await visit('favorites');
     await page.locator('#startPersonalDemo').click();
     await page.getByText('还没有收藏', { exact: true }).waitFor();
@@ -105,6 +120,7 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/docs';
     await page.locator('#feedbackText').fill('字'.repeat(201));
     await page.getByRole('button', { name: '保存文字反馈', exact: true }).click();
     assert.match(await page.locator('#toast').textContent(), /最多 200/);
+    assert.equal(await page.locator('#feedbackText').inputValue(), '字'.repeat(201));
     await page.locator('#feedbackText').fill('<img src=x onerror=alert(1)> ' + '😀'.repeat(170));
     await page.getByRole('button', { name: '保存文字反馈', exact: true }).click();
     await page.reload({ waitUntil: 'domcontentloaded' });

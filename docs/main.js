@@ -1100,10 +1100,11 @@ function personalPanel(d) {
   if (personalError) return '<div class="panel" role="alert">' + esc(personalError) + '</div>';
   const favorite = personal.favorites.includes(d.id);
   const item = personal.feedback[d.id] || { mark: "", text: "" };
+  const name = Account.current();
   // 保留未保存的文字。
   const draft = ui.feedbackDrafts[d.id] ?? item.text;
   return '<section class="panel personal-panel"><h2>收藏与反馈</h2>' +
-    '<p class="desc">试用模式 · 记录对本设备的其他使用者可见。收藏不代表点赞。</p>' +
+    '<p class="desc">' + (name ? '账号 ' + esc(name) : '试用模式 · 记录对本设备的其他使用者可见') + ' · 收藏不代表点赞。</p>' +
     '<div class="personal-actions"><button class="btn btn-soft" type="button" data-personal="' + (favorite ? 'unfavorite' : 'favorite') + '" data-id="' + d.id + '" aria-pressed="' + favorite + '">' + (favorite ? '取消收藏' : '收藏这道菜') + '</button>' +
     ['like', 'not-interested'].map((mark) => '<button class="chip' + (item.mark === mark ? ' on' : '') + '" type="button" data-personal="mark" data-value="' + mark + '" data-id="' + d.id + '" aria-pressed="' + (item.mark === mark) + '">' + (mark === 'like' ? '点赞' : '不感兴趣') + '</button>').join('') + '</div>' +
     '<p class="meta">再次点击所选标记可撤销；标记仅影响口味同分菜品的顺序。</p>' +
@@ -1904,8 +1905,13 @@ document.body.addEventListener("input", (e) => {
   }
 });
 window.addEventListener("storage", (e) => {
-  if (e.key === Account.SESSION_KEY || e.key === Account.USERS_KEY) onAccountChange();
-  if (e.key === PersonalApi.storageKey || e.key === Account.SESSION_KEY || e.key === Account.USERS_KEY || e.key === null) { snapshotInputs(); route(); }
+  if (e.key === Account.SESSION_KEY || e.key === Account.USERS_KEY || e.key === null) {
+    onAccountChange();
+    view.innerHTML = "";
+  } else if (e.key === PersonalApi.storageKey) {
+    snapshotInputs();
+  } else return;
+  route();
 });
 window.addEventListener("hashchange", () => {
   route();
