@@ -245,3 +245,27 @@ test('打分规则的数值集中在 RULES，策略按它计算', () => {
   assert.equal(strategies.nutrition_gap(dish({ protein: RULES.HIGH_PROTEIN_DISH }), atGap), 1);
   assert.equal(strategies.nutrition_gap(dish({ protein: RULES.HIGH_PROTEIN_DISH - 1 }), atGap), 0);
 });
+
+test('营养缺口：提供每日目标时，本餐热量上限为“剩余热量”与“目标的 1/3”中较小者', () => {
+  const g = MealQuery.strategies.nutrition_gap;
+  const fresh = { goal: 2100, remaining: { kcal: 2100, protein: 0 } };   // 当天还没进食，本餐上限 700
+  assert.equal(g(dish({ kcal: 700 }), fresh), 1);
+  assert.equal(g(dish({ kcal: 701 }), fresh), -1);
+  const late = { goal: 2100, remaining: { kcal: 300, protein: 0 } };    // 剩余更少时以剩余为准
+  assert.equal(g(dish({ kcal: 301 }), late), -1);
+  const unknown = { goal: 2100, remaining: { kcal: null, protein: null } }; // 剩余未知时按每餐建议判断
+  assert.equal(g(dish({ kcal: 701 }), unknown), -1);
+  assert.equal(g(dish({ kcal: 701 }), { remaining: { kcal: 2100 } }), 1);  // 未提供目标时沿用原规则
+});
+
+test('营养缺口同分时按蛋白质密度排序，并给出本餐建议的理由', () => {
+  const ctx = { goal: 2100, remaining: { kcal: 2100, protein: 60 } };
+  const list = MealQuery.rank([
+    dish({ id: 1, name: '叉烧饭', kcal: 720, protein: 30 }),
+    dish({ id: 2, name: '鸡胸沙拉', kcal: 390, protein: 32 }),
+    dish({ id: 3, name: '小炒肉', kcal: 420, protein: 28 })
+  ], ['nutrition_gap'], ctx);
+  assert.deepEqual(list.map((d) => d.name), ['鸡胸沙拉', '小炒肉', '叉烧饭']);
+  assert.match(list[0].reason, /热量在本餐建议范围内；可补蛋白质/);
+  assert.match(list[2].reason, /热量超出本餐建议/);
+});

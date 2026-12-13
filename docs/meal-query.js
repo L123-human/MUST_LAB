@@ -26,7 +26,8 @@ const MealQuery = (() => {
     PROTEIN_WEIGHT: 3,        // 高蛋白：每 1g 蛋白质加 3 分
     PROTEIN_GAP_MIN: 20,      // 营养缺口：今日蛋白质还差 20g 及以上才算有缺口
     HIGH_PROTEIN_DISH: 25,    // 营养缺口：蛋白质 25g 及以上算高蛋白菜
-    MEAL_TASTE_WEIGHT: 20     // 配餐：每命中一个偏好口味加 20 分
+    MEAL_TASTE_WEIGHT: 20,    // 配餐：每命中一个偏好口味加 20 分
+    MEALS_PER_DAY: 3          // 营养缺口：一餐的热量建议为每日目标的 1/3
   };
   const excludeList = () => (typeof EXCLUDES !== "undefined" ? EXCLUDES : DEFAULT_EXCLUDES);
 
@@ -178,10 +179,24 @@ const MealQuery = (() => {
   }
 
   /* ---------- 打分策略 ---------- */
+  // 本餐热量上限：取“今日剩余热量”与“每日目标的 1/3”（ctx.goal，可选）中较小者。
+  // 当天还没进食时剩余热量很大，只看剩余会让高热量菜也算“在额度内”；
+  // 今日记录里有营养未知的菜时剩余热量未知，仍可按每餐建议判断。
+  function mealKcalCap(ctx) {
+    const r = ctx.remaining || {};
+    const remaining = Number.isFinite(r.kcal) ? r.kcal : Infinity;
+    const perMeal = Number.isFinite(ctx.goal) && ctx.goal > 0 ? ctx.goal / RULES.MEALS_PER_DAY : Infinity;
+    const cap = Math.min(remaining, perMeal);
+    return Number.isFinite(cap) ? cap : null;
+  }
+  const hasPerMealGoal = (ctx) => Number.isFinite(ctx.goal) && ctx.goal > 0;
+  // 每千卡含多少克蛋白质，用于营养分相同时的排序。
+  const proteinDensity = (dish) => (Number.isFinite(dish.protein) && dish.kcal > 0 ? dish.protein / dish.kcal : 0);
+
   const fillsProteinGap = (dish, remaining) =>
     Number.isFinite(remaining.protein) && remaining.protein >= RULES.PROTEIN_GAP_MIN && dish.protein >= RULES.HIGH_PROTEIN_DISH;
 
-  // ctx: { tastes: [偏好口味], remaining: { kcal, protein } 今日剩余额度 }
+  // ctx: { tastes: [偏好口味], remaining: { kcal, protein } 今日剩余额度, goal: 每日热量目标（可选） }
   const strategies = {
     // 口味匹配：命中几个偏好口味就得几分
     taste: (dish, ctx) => (ctx.tastes || []).filter((t) => dish.tastes.includes(t)).length,
@@ -196,7 +211,8 @@ const MealQuery = (() => {
       const r = ctx.remaining;
       if (!r) return 0;
       let s = 0;
-      if (Number.isFinite(r.kcal) && Number.isFinite(dish.kcal)) s += dish.kcal <= r.kcal ? 1 : -1;
+      const cap = mealKcalCap(ctx);
+      if (cap !== null && Number.isFinite(dish.kcal)) s += dish.kcal <= cap ? 1 : -1;
       if (fillsProteinGap(dish, r)) s += 1;
       return s;
     }
@@ -223,23 +239,33 @@ const MealQuery = (() => {
     if (names.includes("low_carb") && Number.isFinite(dish.carb)) reason += "；碳水约 " + dish.carb + "g";
     if (names.includes("nutrition_gap") && ctx.remaining) {
       // 热量和蛋白质分别判断，不能用合计分数推断（合计为 0 时可能是“超热量 -1、补蛋白 +1”）。
-      const r = ctx.remaining;
-      if (Number.isFinite(r.kcal) && Number.isFinite(dish.kcal)) reason += dish.kcal <= r.kcal ? "；热量在今日剩余额度内" : "；会超出今日剩余热量";
-      if (fillsProteinGap(dish, r)) reason += "；可补蛋白质";
+      const cap = mealKcalCap(ctx);
+      if (cap !== null && Number.isFinite(dish.kcal)) {
+        const perMeal = hasPerMealGoal(ctx);
+        reason += dish.kcal <= cap
+          ? (perMeal ? "；热量在本餐建议范围内" : "；热量在今日剩余额度内")
+          : (perMeal ? "；热量超出本餐建议" : "；会超出今日剩余热量");
+      }
+      if (fillsProteinGap(dish, ctx.remaining)) reason += "；可补蛋白质";
     }
     if (feedbackRank === 1) reason += "；你已点赞，同分时优先";
     if (feedbackRank === -1) reason += "；你标记了不感兴趣，同分时靠后";
     return reason;
   }
 
-  // 排序：总分高的在前；同分时按点赞 > 无标记 > 不感兴趣；再按 ID。
+  // 排序：总分高的在前；同分时按点赞 > 无标记 > 不感兴趣；使用营养缺口策略时再按蛋白质密度；最后按 ID。
   // records 为收藏与反馈记录，可省略。
   function rank(dishes, names = ["taste"], ctx = {}, records = null, weights = {}) {
     return dishes.map((dish) => {
       const { total, parts } = score(dish, names, ctx, weights);
       const feedbackRank = records && typeof PersonalRecords !== "undefined" ? PersonalRecords.tier(records, dish.id) : 0;
       return { ...dish, score: total, parts, feedbackRank, reason: reasonFor(dish, names, ctx, parts, feedbackRank) };
-    }).sort((a, b) => b.score - a.score || b.feedbackRank - a.feedbackRank || a.id - b.id);
+    }).sort((a, b) =>
+      b.score - a.score ||
+      b.feedbackRank - a.feedbackRank ||
+      // 使用营养缺口策略时，同分按蛋白质密度排序，避免由菜品编号决定先后。
+      (names.includes("nutrition_gap") ? proteinDensity(b) - proteinDensity(a) : 0) ||
+      a.id - b.id);
   }
 
   // 配餐用：根据解析结果决定用哪些策略，口味命中加权（与原配餐规则一致）。
