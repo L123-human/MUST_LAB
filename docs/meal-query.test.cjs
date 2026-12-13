@@ -1,4 +1,4 @@
-/* MealQuery 白盒测试（CR-01）。运行：node --test docs/*.test.cjs
+/* MealQuery 测试（REQ-1.3 / CR-01）。运行：node --test docs/*.test.cjs
  * 覆盖率：node --test --experimental-test-coverage docs/*.test.cjs
  *
  * 用 require 直接加载 meal-query.js，覆盖率工具才能统计到它。
@@ -100,6 +100,49 @@ test('推荐理由：超出剩余热量但能补蛋白质时，两句分别如�
   assert.match(d.reason, /会超出今日剩余热量/);
   assert.match(d.reason, /可补蛋白质/);
   assert.doesNotMatch(d.reason, /在今日剩余额度内/);
+});
+
+/* ---------- parseMealQuery 黑盒测试：等价类划分 ---------- */
+for (const [id, text, budget] of [
+  ['B1', 'MOP 20.5', 20.5],
+  ['B2', '预算：18', 18],
+  ['B3', '每餐25', 25],
+  ['B4', '18块', 18],
+  ['B5', '预算abc', null],
+  ['B6', '预算0', 0]
+]) {
+  test(`parse 预算 ${id}：${text}`, () => assert.equal(MealQuery.parse(text).budget, budget));
+}
+
+test('parse B7/E1/P1：澳门元、单项忌口和低脂偏好可同时识别', () => {
+  const raw = '15 澳门元以内、低脂、不要香菜';
+  assert.deepEqual(MealQuery.parse(raw), {
+    budget: 15, excluded: ['香菜'], sorts: ['low_fat'], tastes: ['少油'], labels: ['低脂'], raw
+  });
+});
+
+test('parse 忌口 E2：合并多种表达并去重', () => {
+  const result = MealQuery.parse('不吃花生、鸡蛋，忌口鸡蛋和蒜');
+  assert.deepEqual(result.excluded, ['花生', '鸡蛋', '蒜']);
+  assert.equal(result.unknownExclusions, undefined);
+});
+
+test('parse 忌口 E3：未知食材单独报告', () => {
+  const result = MealQuery.parse('不含榴莲');
+  assert.deepEqual(result.excluded, []);
+  assert.deepEqual(result.unknownExclusions, ['榴莲']);
+});
+
+test('parse 偏好 P2：同义词去重，保留不同偏好', () => {
+  const result = MealQuery.parse('少油，低脂，增肌，清淡');
+  assert.deepEqual(result.sorts, ['low_fat', 'high_protein', 'taste:清淡']);
+  assert.deepEqual(result.tastes, ['少油', '高蛋白', '清淡']);
+  assert.deepEqual(result.labels, ['低脂', '高蛋白', '清淡']);
+});
+
+test('parse 偏好 P3：无关文本不产生配餐条件', () => {
+  const raw = '随便看看';
+  assert.deepEqual(MealQuery.parse(raw), { budget: null, excluded: [], sorts: [], tastes: [], labels: [], raw });
 });
 
 /* ---------- parse：输入解析 ---------- */
