@@ -1237,7 +1237,7 @@ function homeRecommendationHtml() {
     const today = todayLogs();
     options = {
       strategies: ["taste", "nutrition_gap"],
-      ctx: { remaining: {
+      ctx: { goal, remaining: {
         kcal: today.some(item=>item.kcal === null) ? null : Math.max(0, goal - sumKcal(today)),
         protein: today.some(item=>item.protein === null) ? null : Math.max(0, macroGoals().protein - sumMacro(today, "protein"))
       } }
@@ -1310,6 +1310,11 @@ function macroMini(cls, left, goalVal, label) {
     '<div class="macro-arc"><i style="--p:' + p + '%"></i></div></div>';
 }
 
+// 卡片上的推荐理由：去掉无信息量的“符合当前筛选条件”，分号改为间隔点，便于扫读。
+function cardReason(reason) {
+  return String(reason || "").replace(/^符合当前筛选条件；?/, "").replace(/；/g, " · ");
+}
+
 function dishCard(d, reason = "") {
   const badges =
     (!d.available ? '<span class="badge badge-off">暂不可售</span>' : "") +
@@ -1322,7 +1327,7 @@ function dishCard(d, reason = "") {
     '<div class="dish-body">' +
       '<div class="dish-name"><span>' + esc(d.name) + '</span><span class="price">MOP ' + formatPrice(d.price) + "</span></div>" +
       '<div class="meta">' + esc(STALLS[d.stall].name) + " · " + esc(d.portion) + "</div>" +
-      (reason ? '<div class="reason">' + esc(reason) + '</div>' : '') +
+      (cardReason(reason) ? '<div class="reason">' + esc(cardReason(reason)) + '</div>' : '') +
     "</div></a>";
 }
 
