@@ -291,6 +291,19 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/docs';
     assert.equal(await recommendationPage.locator('.item').count(), 5);
     assert.match(await recommendationPage.locator('#menu-status').textContent(), /演示菜单/);
     assert.match(await recommendationPage.locator('.item').first().textContent(), /农家小炒肉.*ID:1｜/);
+    // 勾选高蛋白后出现分项得分；取消勾选后不再含高蛋白。
+    const firstParts = recommendationPage.locator('.item').first().locator('.parts-text');
+    assert.match(await firstParts.textContent(), /分项得分：口味 /);
+    assert.ok(!(await firstParts.textContent()).includes('高蛋白'));
+    await recommendationPage.locator('input[value="high_protein"]').check();
+    await recommendationPage.getByRole('button', { name: '生成推荐' }).click();
+    await firstParts.filter({ hasText: '高蛋白' }).waitFor();
+    assert.match(await firstParts.textContent(), /分项得分：.*口味 .*高蛋白 /);
+    await recommendationPage.locator('input[value="high_protein"]').uncheck();
+    await recommendationPage.getByRole('button', { name: '生成推荐' }).click();
+    await firstParts.filter({ hasNotText: '高蛋白' }).waitFor();
+    assert.match(await firstParts.textContent(), /分项得分：口味 /);
+    assert.match(await recommendationPage.locator('.item').first().textContent(), /农家小炒肉.*ID:1｜/);
     await page.evaluate(() => Account.login('student_a', 'test1234'));
     await recommendationPage.locator('.item').first().filter({ hasText: 'ID:13｜' }).waitFor({ timeout: 5000 });
     assert.match(await recommendationPage.locator('#feedback-status').textContent(), /账号 student_a/);
@@ -397,6 +410,6 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/docs';
     assert.equal(await missingDish.locator('[data-personal]').count(), 0);
     assert.equal(await page.evaluate(() => localStorage.getItem(PersonalApi.storageKey)), savedRecords);
     assert.deepEqual(errors, []);
-    console.log('PASS: onboarding, weekly plan/swap, guest/demo boundaries, favorites, marks/undo, drafts, text limits/escaping, reload, cross-tab sync, responsive widths, diet logs, shared C/D ranking, mock save failure, B menu refresh/failure/retry, price/status updates, missing dish record preservation, no page errors.');
+    console.log('PASS: onboarding, weekly plan/swap, guest/demo boundaries, favorites, marks/undo, drafts, text limits/escaping, reload, cross-tab sync, responsive widths, diet logs, shared C/D ranking, mock save failure, B menu refresh/failure/retry, price/status updates, missing dish record preservation, recommend strategy checkboxes/parts, no page errors.');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exit(1); });
