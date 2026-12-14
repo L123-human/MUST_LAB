@@ -1232,16 +1232,16 @@ function weekSeries() {
 /* ---------- 页面渲染 ---------- */
 function homeRecommendationHtml() {
   const filters = { maxBudget: prefs.budget, excludeIngredients: prefs.excluded, preferredTastes: prefs.tastes };
-  let options;
+  // 偏好学习：根据点赞、收藏、不感兴趣和近 14 天饮食记录调整排序；没有任何记录时不影响结果
+  const profile = MealQuery.tasteProfile(DISHES, personal, logs, todayKey());
+  const options = { strategies: ["taste", "preference"], ctx: { profile } };
   if (document.documentElement.dataset.theme === "health") {
     const today = todayLogs();
-    options = {
-      strategies: ["taste", "nutrition_gap"],
-      ctx: { goal, remaining: {
-        kcal: today.some(item=>item.kcal === null) ? null : Math.max(0, goal - sumKcal(today)),
-        protein: today.some(item=>item.protein === null) ? null : Math.max(0, macroGoals().protein - sumMacro(today, "protein"))
-      } }
-    };
+    options.strategies = ["taste", "nutrition_gap", "preference"];
+    options.ctx = { goal, profile, remaining: {
+      kcal: today.some(item=>item.kcal === null) ? null : Math.max(0, goal - sumKcal(today)),
+      protein: today.some(item=>item.protein === null) ? null : Math.max(0, macroGoals().protein - sumMacro(today, "protein"))
+    } };
   }
   const { list } = getRecommendation(DISHES.filter(servesDish), filters, personal, options);
   return list.map(dish => dishCard(dish, dish.reason)).join("") || '<p>当前偏好下暂无推荐。可在菜单筛选中调整条件。</p>';
