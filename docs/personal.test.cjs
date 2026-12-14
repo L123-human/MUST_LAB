@@ -100,8 +100,9 @@ test('ranking: taste count > feedback > ID, cap 5, full menu uncapped', async ()
   assert.equal(a.run('visibleDishes()[0].id'), 13);
   assert.equal(a.run('visibleDishes(Infinity).at(-1).id'), 1);
   const home = a.run('homeRecommendationHtml()');
-  assert.deepEqual(Array.from(home.matchAll(/href="#dish\/(\d+)"/g), match => Number(match[1])), [13, 2, 3, 4, 5]);
-  assert.match(home, /class="reason">你已点赞，同分时优先</); // 卡片不显示“符合当前筛选条件”前缀
+  // 首页启用偏好学习：点赞 13（清淡、汤水、高蛋白）后，具备这些口味的 5、8、10 上升；不感兴趣的 1 及同口味的 2 下降。
+  assert.deepEqual(Array.from(home.matchAll(/href="#dish\/(\d+)"/g), match => Number(match[1])), [13, 5, 8, 10, 3]);
+  assert.match(home, /class="reason">符合近期偏好：清淡、汤水 · 你已点赞，同分时优先</); // 卡片不显示“符合当前筛选条件”前缀
   a.run('prefs.tastes = ["下饭"]');
   assert.equal(a.run('visibleDishes()[0].id'), 2); // 口味匹配优先于点赞。
   assert.match(a.run('homeRecommendationHtml()'), /class="reason">口味相符：下饭/);
@@ -438,15 +439,18 @@ test('home uses only today’s logged intake for health ranking and restores def
     const originalGetRecommendation = getRecommendation;
     getRecommendation = (...args) => { lastOptions = args[3]; return originalGetRecommendation(...args); };
     applyTheme("warm"); renderHome();`);
-  assert.equal(a.run('lastOptions'), undefined);
+  // 普通模式只用口味和偏好学习；这些记录没有 dishId，偏好为空
+  const warm = { strategies: ['taste', 'preference'], ctx: { profile: { tastes: {}, disliked: [] } } };
+  assert.deepEqual(JSON.parse(a.run('JSON.stringify(lastOptions)')), warm);
   a.run('toggleTheme()');
   assert.deepEqual(JSON.parse(a.run('JSON.stringify(lastOptions)')), {
-    strategies: ['taste', 'nutrition_gap'], ctx: { goal: 2000, remaining: { kcal: 600, protein: 25 } }
+    strategies: ['taste', 'nutrition_gap', 'preference'],
+    ctx: { goal: 2000, profile: { tastes: {}, disliked: [] }, remaining: { kcal: 600, protein: 25 } }
   });
   a.run('logs.push({day: todayKey(), kcal: 700, protein: 35}); renderHome()');
   assert.deepEqual(JSON.parse(a.run('JSON.stringify(lastOptions.ctx.remaining)')), { kcal: 0, protein: 0 });
   a.run('toggleTheme()');
-  assert.equal(a.run('lastOptions'), undefined);
+  assert.deepEqual(JSON.parse(a.run('JSON.stringify(lastOptions)')), warm);
 });
 
 test('new dishes and old custom placeholders stay pending in dietary records', async () => {

@@ -37,6 +37,7 @@
             <label><input type="checkbox" name="strategy" value="high_protein"> 高蛋白 (high_protein)</label>
             <label><input type="checkbox" name="strategy" value="low_carb"> 低碳水 (low_carb)</label>
             <label><input type="checkbox" name="strategy" value="nutrition_gap"> 营养缺口 (nutrition_gap)</label>
+            <label><input type="checkbox" name="strategy" value="preference"> 近期偏好 (preference)</label>
         </div>
         <div>今日剩余热量(kcal，可选)：<input type="number" id="inpRemainingKcal" placeholder="例如500"></div>
         <div style="margin:6px 0;">今日蛋白缺口(g，可选)：<input type="number" id="inpRemainingProtein" placeholder="例如20"></div>
@@ -61,7 +62,8 @@ const STRATEGY_LABELS = {
     low_fat: "低脂",
     high_protein: "高蛋白",
     low_carb: "低碳水",
-    nutrition_gap: "营养缺口"
+    nutrition_gap: "营养缺口",
+    preference: "近期偏好"
 };
 function selectedStrategies() {
     const names = [...document.querySelectorAll('input[name="strategy"]:checked')].map(el => el.value);
@@ -123,6 +125,8 @@ async function runRecommend(){
     document.getElementById("menu-status").textContent = menu.mock ? "演示菜单：菜品、价格、供应及核验状态均为模拟。" : "";
     document.getElementById("feedback-status").textContent = status;
     const dishes = menu.dishes.filter(dish => activeStall(dish.stall, menu.stalls));
+    // 近期偏好：由当前账号的点赞、收藏和不感兴趣记录得出（本页不读取饮食记录）
+    if (strategies.includes("preference")) ctx.profile = MealQuery.tasteProfile(menu.dishes, records);
     const res = getRecommendation(dishes, prefs, records, { strategies, ctx });
     const outDom = document.getElementById("output");
     const escape = value => {

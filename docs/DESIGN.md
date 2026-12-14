@@ -60,9 +60,18 @@ R8 包含两种通过情况：未设预算（C6、C7 均为 N，因为没有预�
 | `low_fat` | LowFatStrategy | `max(0, 30 − fat) × 2`；脂肪 ≥ 30g 不加分 |
 | `high_protein` | HighProteinStrategy | `protein × 3` |
 | `low_carb` | LowCarbStrategy | `−carb`；碳水无效时记 −1000 |
-| `nutrition_gap` | NutritionGapStrategy | 热量在今日剩余额度内 +1，否则 −1；蛋白缺口 ≥ 20g 且菜品蛋白 ≥ 25g 再 +1 |
+| `nutrition_gap` | NutritionGapStrategy | 热量不超过本餐建议（每日目标 ÷ 3 与今日剩余额度取较小值）+1，否则 −1；蛋白缺口 ≥ 20g 且菜品蛋白 ≥ 25g 再 +1；同分时按蛋白质密度排序 |
+| `preference` | PreferenceStrategy | 近期偏好：口味权重和 `s` 换算为 `s ÷ (|s| + 4) × 0.9`，范围 ±0.9；标记不感兴趣的菜再 −1 |
 
-以上数值来自 `MealQuery.RULES`，是项目演示规则。
+以上数值来自 `MealQuery.RULES`，是项目演示规则。类图绘制于前五种策略；`preference` 为后续按同一接口新增的第六种策略，调用方和已有策略均未修改，体现开闭原则。
+
+### 偏好学习（preference）
+
+变更原因、备选方案与对原需求的影响见 [CR-02](CR-02.md)。
+
+`MealQuery.tasteProfile(dishes, records, logs, today)` 根据用户对具体菜品的行为统计口味标签权重：点赞 +2、收藏 +1、不感兴趣 −2，近 14 天饮食记录每次 +1。这是基于内容的推荐：只使用当前账号自己的数据，不需要其他用户的记录。没有任何行为时权重为空，排序与原来一致（冷启动）。
+
+偏好分上限 0.9，小于命中一个当前口味的 1 分，因此学生当前明确选择的口味始终优先于历史偏好；偏好只影响候选菜的先后，不能让被硬性筛选排除的菜进入推荐。
 
 ## 登录后收藏一道菜
 
