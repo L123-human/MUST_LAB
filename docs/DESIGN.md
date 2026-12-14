@@ -1,6 +1,6 @@
 # 硬性筛选判定与类结构
 
-本文说明 `MealQuery.filter` 的硬性筛选，以及账号、查询和五种打分策略的类结构。首页推荐、一句话配餐和本周排餐都先经过同一套筛选，再按策略打分。
+本文说明 `MealQuery.filter` 的硬性筛选，以及账号、查询和六种打分策略的类结构。首页推荐、一句话配餐和本周排餐都先经过同一套筛选，再按策略打分。
 
 ## 判定表：`MealQuery.filter`
 
@@ -48,11 +48,11 @@ R8 包含两种通过情况：未设预算（C6、C7 均为 N，因为没有预�
 
 ## 类图
 
-`account.js` 负责本地账号和按用户名隔离存储键。`personal-api.js` 用 `Account.key()` 读写当前账号的收藏与反馈。`meal-query.js` 负责解析、硬性筛选和打分。五种打分规则在代码中是 `strategies` 对象上的函数，类图按策略模式画出：`MealQuery` 聚合 `ScoreStrategy`，新增策略只需实现 `score(dish, ctx)`。
+`account.js` 负责本地账号和按用户名隔离存储键。`personal-api.js` 用 `Account.key()` 读写当前账号的收藏与反馈。`meal-query.js` 负责解析、硬性筛选和打分。六种打分规则在代码中是 `strategies` 对象上的函数，类图按策略模式画出：`MealQuery` 聚合 `ScoreStrategy`，新增策略只需实现 `score(dish, ctx)`。`preference` 后加入时未改过滤和已有五种策略，符合开闭原则。
 
 `recommendation.js` 的 `getRecommendation(dishes, prefs, records, { strategies, ctx })` 先调用 `filter`，再按勾选的策略名调用 `rank`。每道菜的 `parts` 是各策略得分，`score` 是加权合计。
 
-![Account、MealQuery 与五种打分策略类图](assets/class-diagram.svg)
+![Account、MealQuery 与六种打分策略类图](assets/class-diagram.svg)
 
 | 策略名 | 类 | 计分 |
 | --- | --- | --- |
@@ -63,7 +63,7 @@ R8 包含两种通过情况：未设预算（C6、C7 均为 N，因为没有预�
 | `nutrition_gap` | NutritionGapStrategy | 热量不超过本餐建议（每日目标 ÷ 3 与今日剩余额度取较小值）+1，否则 −1；蛋白缺口 ≥ 20g 且菜品蛋白 ≥ 25g 再 +1；同分时按蛋白质密度排序 |
 | `preference` | PreferenceStrategy | 近期偏好：口味权重和 `s` 换算为 `s ÷ (|s| + 4) × 0.9`，范围 ±0.9；标记不感兴趣的菜再 −1 |
 
-以上数值来自 `MealQuery.RULES`，是项目演示规则。类图绘制于前五种策略；`preference` 为后续按同一接口新增的第六种策略，调用方和已有策略均未修改，体现开闭原则。
+以上数值来自 `MealQuery.RULES`，是项目演示规则。
 
 ### 偏好学习（preference）
 

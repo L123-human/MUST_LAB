@@ -1,20 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 820" role="img" aria-labelledby="title">
-  <title id="title">Account、MealQuery 与五种打分策略类图</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 840" role="img" aria-labelledby="title">
+  <title id="title">Account、MealQuery 与六种打分策略类图</title>
   <style>
     text{font:14px sans-serif;fill:#21382d}
     .heading{font:bold 22px sans-serif;text-anchor:middle}
     .caption{font:13px sans-serif;text-anchor:middle;fill:#4a5f53}
-    .cls{font:bold 15px sans-serif;text-anchor:middle}
+    .cls{font:bold 14px sans-serif;text-anchor:middle}
     .stereo{font:12px sans-serif;text-anchor:middle;fill:#4a5f53}
-    .attr{font:13px/18px ui-monospace,monospace}
+    .attr{font:13px ui-monospace,monospace}
     .rel{font:12px sans-serif;fill:#4a5f53;text-anchor:middle}
     .line{fill:none;stroke:#60796b;stroke-width:1.6}
   </style>
-  <rect width="1180" height="820" fill="#fff"/>
-  <text class="heading" x="590" y="32">Account、MealQuery 与五种打分策略</text>
-  <text class="caption" x="590" y="54">JavaScript 模块按类图画出公开接口。打分在代码里是函数表，这里用策略模式表示。</text>
+  <rect width="1280" height="840" fill="#fff"/>
+  <text class="heading" x="640" y="32">Account、MealQuery 与六种打分策略</text>
+  <text class="caption" x="640" y="54">JavaScript 模块按类图画出公开接口。打分在代码里是函数表，这里用策略模式表示。preference 按同一接口新增，未改已有策略。</text>
 
-  <!-- Account -->
   <rect x="40" y="78" width="300" height="292" rx="8" fill="#fafcf9" stroke="#718977"/>
   <text class="stereo" x="190" y="100">«module»</text>
   <text class="cls" x="190" y="120">Account</text>
@@ -32,115 +31,117 @@
   <text class="attr" x="54" y="348">+ logout(): void</text>
   <text class="attr" x="54" y="368">+ onChange(fn): void</text>
 
-  <!-- Recommendation -->
-  <rect x="400" y="78" width="360" height="168" rx="8" fill="#fafcf9" stroke="#718977"/>
-  <text class="stereo" x="580" y="100">«module»</text>
-  <text class="cls" x="580" y="120">Recommendation</text>
-  <line class="line" x1="400" y1="132" x2="760" y2="132"/>
-  <text class="attr" x="414" y="154">+ getRecommendation(dishes, prefs,</text>
-  <text class="attr" x="430" y="174">records, options): Result</text>
-  <text class="attr" x="414" y="198">+ rankDishes(dishes, tastes,</text>
-  <text class="attr" x="430" y="218">records, options): Dish[]</text>
-  <text class="caption" x="580" y="240">options.strategies 选择打分策略</text>
+  <rect x="420" y="78" width="360" height="168" rx="8" fill="#fafcf9" stroke="#718977"/>
+  <text class="stereo" x="600" y="100">«module»</text>
+  <text class="cls" x="600" y="120">Recommendation</text>
+  <line class="line" x1="420" y1="132" x2="780" y2="132"/>
+  <text class="attr" x="434" y="154">+ getRecommendation(dishes, prefs,</text>
+  <text class="attr" x="450" y="174">records, options): Result</text>
+  <text class="attr" x="434" y="198">+ rankDishes(dishes, tastes,</text>
+  <text class="attr" x="450" y="218">records, options): Dish[]</text>
+  <text class="caption" x="600" y="240">options.strategies 选择打分策略</text>
 
-  <!-- MealQuery -->
-  <rect x="800" y="78" width="340" height="312" rx="8" fill="#fafcf9" stroke="#718977"/>
-  <text class="stereo" x="970" y="100">«module»</text>
-  <text class="cls" x="970" y="120">MealQuery</text>
-  <line class="line" x1="800" y1="132" x2="1140" y2="132"/>
-  <text class="attr" x="814" y="154">+ RULES: Rules</text>
-  <text class="attr" x="814" y="174">+ strategies: { name: ScoreStrategy }</text>
-  <line class="line" x1="800" y1="186" x2="1140" y2="186"/>
-  <text class="attr" x="814" y="208">+ parse(text): ParsedQuery</text>
-  <text class="attr" x="814" y="228">+ withPreferences(parsed, prefs)</text>
-  <text class="attr" x="814" y="248">+ filter(dishes, prefs): FilterResult</text>
-  <text class="attr" x="814" y="268">+ score(dish, names, ctx, weights)</text>
-  <text class="attr" x="814" y="288">+ rank(dishes, names, ctx, records)</text>
-  <text class="attr" x="814" y="308">+ strategiesFor(parsed): string[]</text>
-  <text class="attr" x="814" y="328">+ mealScore(dish, parsed): number</text>
-  <text class="attr" x="814" y="348">+ hasExcluded(dish, excluded): bool</text>
-  <text class="attr" x="814" y="368">+ ingredientsComplete(dish): bool</text>
+  <rect x="860" y="78" width="380" height="332" rx="8" fill="#fafcf9" stroke="#718977"/>
+  <text class="stereo" x="1050" y="100">«module»</text>
+  <text class="cls" x="1050" y="120">MealQuery</text>
+  <line class="line" x1="860" y1="132" x2="1240" y2="132"/>
+  <text class="attr" x="874" y="154">+ RULES: Rules</text>
+  <text class="attr" x="874" y="174">+ strategies: { name: ScoreStrategy }</text>
+  <line class="line" x1="860" y1="186" x2="1240" y2="186"/>
+  <text class="attr" x="874" y="208">+ parse(text): ParsedQuery</text>
+  <text class="attr" x="874" y="228">+ withPreferences(parsed, prefs)</text>
+  <text class="attr" x="874" y="248">+ filter(dishes, prefs): FilterResult</text>
+  <text class="attr" x="874" y="268">+ score(dish, names, ctx, weights)</text>
+  <text class="attr" x="874" y="288">+ rank(dishes, names, ctx, records)</text>
+  <text class="attr" x="874" y="308">+ strategiesFor(parsed): string[]</text>
+  <text class="attr" x="874" y="328">+ mealScore(dish, parsed): number</text>
+  <text class="attr" x="874" y="348">+ tasteProfile(dishes, records, logs)</text>
+  <text class="attr" x="874" y="368">+ hasExcluded(dish, excluded): bool</text>
+  <text class="attr" x="874" y="388">+ ingredientsComplete(dish): bool</text>
 
-  <!-- Recommendation -> MealQuery -->
-  <path class="line" d="M760 160 H800"/>
-  <polygon points="800,160 790,155 790,165" fill="#60796b"/>
-  <text class="rel" x="780" y="150">uses</text>
+  <path class="line" d="M780 160 H860"/>
+  <polygon points="860,160 850,155 850,165" fill="#60796b"/>
+  <text class="rel" x="820" y="150">uses</text>
 
-  <!-- PersonalApi -->
-  <rect x="400" y="270" width="360" height="110" rx="8" fill="#fafcf9" stroke="#718977"/>
-  <text class="stereo" x="580" y="292">«module»</text>
-  <text class="cls" x="580" y="312">PersonalApi</text>
-  <line class="line" x1="400" y1="324" x2="760" y2="324"/>
-  <text class="attr" x="414" y="346">+ read(): Promise of Records</text>
-  <text class="attr" x="414" y="366">storageKey = Account.key(base)</text>
+  <rect x="420" y="270" width="360" height="110" rx="8" fill="#fafcf9" stroke="#718977"/>
+  <text class="stereo" x="600" y="292">«module»</text>
+  <text class="cls" x="600" y="312">PersonalApi</text>
+  <line class="line" x1="420" y1="324" x2="780" y2="324"/>
+  <text class="attr" x="434" y="346">+ read(): Promise of Records</text>
+  <text class="attr" x="434" y="366">storageKey = Account.key(base)</text>
 
-  <path class="line" d="M580 246 V270"/>
-  <polygon points="580,270 575,260 585,260" fill="#60796b"/>
-  <text class="rel" x="630" y="262">records</text>
+  <path class="line" d="M600 246 V270"/>
+  <polygon points="600,270 595,260 605,260" fill="#60796b"/>
+  <text class="rel" x="650" y="262">records</text>
 
-  <path class="line" d="M400 325 H340"/>
+  <path class="line" d="M420 325 H340"/>
   <polygon points="340,325 350,320 350,330" fill="#60796b"/>
-  <text class="rel" x="370" y="315">key()</text>
+  <text class="rel" x="380" y="315">key()</text>
 
-  <!-- ScoreStrategy interface -->
-  <rect x="430" y="430" width="320" height="88" rx="8" fill="#e8f3e6" stroke="#718977"/>
-  <text class="stereo" x="590" y="452">«interface»</text>
-  <text class="cls" x="590" y="474">ScoreStrategy</text>
-  <line class="line" x1="430" y1="486" x2="750" y2="486"/>
-  <text class="attr" x="444" y="508">+ score(dish: Dish, ctx: Context): number</text>
+  <rect x="460" y="440" width="360" height="88" rx="8" fill="#e8f3e6" stroke="#718977"/>
+  <text class="stereo" x="640" y="462">«interface»</text>
+  <text class="cls" x="640" y="484">ScoreStrategy</text>
+  <line class="line" x1="460" y1="496" x2="820" y2="496"/>
+  <text class="attr" x="474" y="518">+ score(dish: Dish, ctx: Context): number</text>
 
-  <!-- aggregation MealQuery to ScoreStrategy -->
-  <path class="line" d="M970 390 V410 H590 V430"/>
-  <polygon points="970,390 964,402 970,398 976,402" fill="#fff" stroke="#60796b"/>
-  <text class="rel" x="800" y="404">1 聚合 5</text>
+  <path class="line" d="M1050 410 V430 H640 V440"/>
+  <polygon points="1050,410 1044,422 1050,418 1056,422" fill="#fff" stroke="#60796b"/>
+  <text class="rel" x="860" y="424">1 聚合 6</text>
 
-  <!-- 5 strategies -->
-  <rect x="20" y="600" width="212" height="188" rx="8" fill="#fafcf9" stroke="#718977"/>
-  <text class="cls" x="126" y="624">TasteStrategy</text>
-  <line class="line" x1="20" y1="636" x2="232" y2="636"/>
-  <text class="attr" x="32" y="658">name: "taste"</text>
-  <text class="attr" x="32" y="680">+ score(dish, ctx)</text>
-  <text class="caption" x="126" y="708">命中几个偏好口味</text>
-  <text class="caption" x="126" y="728">就得几分</text>
+  <rect x="20" y="610" width="190" height="200" rx="8" fill="#fafcf9" stroke="#718977"/>
+  <text class="cls" x="115" y="634">TasteStrategy</text>
+  <line class="line" x1="20" y1="646" x2="210" y2="646"/>
+  <text class="attr" x="32" y="668">name: "taste"</text>
+  <text class="attr" x="32" y="690">+ score(dish, ctx)</text>
+  <text class="caption" x="115" y="720">命中几个偏好口味</text>
+  <text class="caption" x="115" y="740">就得几分</text>
 
-  <rect x="252" y="600" width="212" height="188" rx="8" fill="#fafcf9" stroke="#718977"/>
-  <text class="cls" x="358" y="624">LowFatStrategy</text>
-  <line class="line" x1="252" y1="636" x2="464" y2="636"/>
-  <text class="attr" x="264" y="658">name: "low_fat"</text>
-  <text class="attr" x="264" y="680">+ score(dish)</text>
-  <text class="caption" x="358" y="708">max(0, 30 − fat) × 2</text>
-  <text class="caption" x="358" y="728">脂肪 ≥ 30g 不加分</text>
+  <rect x="228" y="610" width="190" height="200" rx="8" fill="#fafcf9" stroke="#718977"/>
+  <text class="cls" x="323" y="634">LowFatStrategy</text>
+  <line class="line" x1="228" y1="646" x2="418" y2="646"/>
+  <text class="attr" x="240" y="668">name: "low_fat"</text>
+  <text class="attr" x="240" y="690">+ score(dish)</text>
+  <text class="caption" x="323" y="720">max(0, 30 − fat) × 2</text>
+  <text class="caption" x="323" y="740">脂肪 ≥ 30g 不加分</text>
 
-  <rect x="484" y="600" width="212" height="188" rx="8" fill="#fafcf9" stroke="#718977"/>
-  <text class="cls" x="590" y="624">HighProteinStrategy</text>
-  <line class="line" x1="484" y1="636" x2="696" y2="636"/>
-  <text class="attr" x="496" y="658">name: "high_protein"</text>
-  <text class="attr" x="496" y="680">+ score(dish)</text>
-  <text class="caption" x="590" y="708">protein × 3</text>
+  <rect x="436" y="610" width="190" height="200" rx="8" fill="#fafcf9" stroke="#718977"/>
+  <text class="cls" x="531" y="634">HighProteinStrategy</text>
+  <line class="line" x1="436" y1="646" x2="626" y2="646"/>
+  <text class="attr" x="448" y="668">name: "high_protein"</text>
+  <text class="attr" x="448" y="690">+ score(dish)</text>
+  <text class="caption" x="531" y="720">protein × 3</text>
 
-  <rect x="716" y="600" width="212" height="188" rx="8" fill="#fafcf9" stroke="#718977"/>
-  <text class="cls" x="822" y="624">LowCarbStrategy</text>
-  <line class="line" x1="716" y1="636" x2="928" y2="636"/>
-  <text class="attr" x="728" y="658">name: "low_carb"</text>
-  <text class="attr" x="728" y="680">+ score(dish)</text>
-  <text class="caption" x="822" y="708">−carb；碳水无效时</text>
-  <text class="caption" x="822" y="728">记 −1000</text>
+  <rect x="644" y="610" width="190" height="200" rx="8" fill="#fafcf9" stroke="#718977"/>
+  <text class="cls" x="739" y="634">LowCarbStrategy</text>
+  <line class="line" x1="644" y1="646" x2="834" y2="646"/>
+  <text class="attr" x="656" y="668">name: "low_carb"</text>
+  <text class="attr" x="656" y="690">+ score(dish)</text>
+  <text class="caption" x="739" y="720">−carb；碳水无效时</text>
+  <text class="caption" x="739" y="740">记 −1000</text>
 
-  <rect x="948" y="600" width="212" height="188" rx="8" fill="#fafcf9" stroke="#718977"/>
-  <text class="cls" x="1054" y="624">NutritionGapStrategy</text>
-  <line class="line" x1="948" y1="636" x2="1160" y2="636"/>
-  <text class="attr" x="960" y="658">name: "nutrition_gap"</text>
-  <text class="attr" x="960" y="680">+ score(dish, ctx)</text>
-  <text class="caption" x="1054" y="708">热量 ≤ 剩余 +1 否则 −1</text>
-  <text class="caption" x="1054" y="728">蛋白缺口 ≥20 且</text>
-  <text class="caption" x="1054" y="748">菜品蛋白 ≥25 再 +1</text>
+  <rect x="852" y="610" width="190" height="200" rx="8" fill="#fafcf9" stroke="#718977"/>
+  <text class="cls" x="947" y="634">NutritionGapStrategy</text>
+  <line class="line" x1="852" y1="646" x2="1042" y2="646"/>
+  <text class="attr" x="864" y="668">name: "nutrition_gap"</text>
+  <text class="attr" x="864" y="690">+ score(dish, ctx)</text>
+  <text class="caption" x="947" y="720">热量在本餐建议内 +1</text>
+  <text class="caption" x="947" y="740">蛋白缺口可再 +1</text>
 
-  <!-- inheritance lines from strategies to interface -->
-  <path class="line" d="M126 600 V548 H590 V518"/>
-  <path class="line" d="M358 600 V548"/>
-  <path class="line" d="M590 600 V518"/>
-  <path class="line" d="M822 600 V548 H590"/>
-  <path class="line" d="M1054 600 V548 H590"/>
-  <polygon points="590,518 584,530 596,530" fill="#fff" stroke="#60796b"/>
-  <text class="rel" x="640" y="540">实现</text>
+  <rect x="1060" y="610" width="200" height="200" rx="8" fill="#e8f3e6" stroke="#718977"/>
+  <text class="cls" x="1160" y="634">PreferenceStrategy</text>
+  <line class="line" x1="1060" y1="646" x2="1260" y2="646"/>
+  <text class="attr" x="1072" y="668">name: "preference"</text>
+  <text class="attr" x="1072" y="690">+ score(dish, ctx)</text>
+  <text class="caption" x="1160" y="720">口味权重换算 ±0.9</text>
+  <text class="caption" x="1160" y="740">小于当前口味 1 分</text>
+  <text class="caption" x="1160" y="760">不感兴趣再 −1</text>
+
+  <path class="line" d="M115 610 V560 H640 V528"/>
+  <path class="line" d="M323 610 V560"/>
+  <path class="line" d="M531 610 V560"/>
+  <path class="line" d="M739 610 V560"/>
+  <path class="line" d="M947 610 V560"/>
+  <path class="line" d="M1160 610 V560 H640"/>
+  <polygon points="640,528 634,540 646,540" fill="#fff" stroke="#60796b"/>
+  <text class="rel" x="690" y="552">实现</text>
 </svg>
