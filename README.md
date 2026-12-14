@@ -6,7 +6,7 @@
 
 ## 快速体验
 
-在电脑上双击 `docs/index.html` 即可打开学生首页。直接打开文件或访问 GitHub Pages 时，菜单修改保存在当前浏览器中。
+在电脑上双击 `docs/index.html` 即可打开学生首页。不安装环境也可以打开线上演示：[学生首页](https://l123-human.github.io/MUST_LAB/) · [推荐页](https://l123-human.github.io/MUST_LAB/recommend/)。直接打开文件或访问 GitHub Pages 时，菜单修改保存在当前浏览器中。
 
 如果要演示「管理员在电脑上新增菜品，同学在手机上看到更新」，请使用下面的局域网共享模式。
 
@@ -43,7 +43,7 @@
 - [三层架构与健康推荐规则](docs/ARCHITECTURE.md)
 - [硬性筛选判定表、判定树与类图](docs/DESIGN.md)
 - [学生与管理员用例图](docs/assets/use-cases.svg)
-- [推荐页（策略勾选与分项得分）](recommend/index.html)
+- [推荐页（策略勾选与分项得分）](https://l123-human.github.io/MUST_LAB/recommend/)
 - [共享菜单服务与常见问题](server/README.md)
 - [需求变更记录 CR-01：推荐打分统一与策略化](docs/CR-01.md)
 - [风险清单](docs/RISKS.md)
