@@ -1,10 +1,14 @@
 # MUST_LAB · 食堂好味道
 
+[![测试](https://github.com/L123-human/MUST_LAB/actions/workflows/test.yml/badge.svg)](https://github.com/L123-human/MUST_LAB/actions/workflows/test.yml)
+
 「食堂好味道」是一个面向大学生的食堂配餐网站。在首页输入「15 澳门元以内、低脂、不要香菜」，就可以按预算、口味和忌口筛选菜品，查看推荐理由，并把选中的餐食记入当天的饮食记录。
 
 项目附带演示菜单。价格以澳门元（MOP）显示，营养值为估算值。
 
 ## 快速体验
+
+在线体验：<https://l123-human.github.io/MUST_LAB/>
 
 在电脑上双击 `docs/index.html` 即可打开学生首页。直接打开文件或访问 GitHub Pages 时，菜单修改保存在当前浏览器中。
 
@@ -47,3 +51,4 @@
 - [共享菜单服务与常见问题](server/README.md)
 - [需求变更记录 CR-01：推荐打分统一与策略化](docs/CR-01.md)
 - [风险清单](docs/RISKS.md)
+- [贡献指南：分支、提交与 PR 流程](CONTRIBUTING.md)

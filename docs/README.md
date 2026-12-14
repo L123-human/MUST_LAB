@@ -21,10 +21,10 @@
 
 ## 运行规则测试
 
-安装 Node.js 后，在仓库根目录运行：
+安装 Node.js 后，在仓库根目录运行（与 GitHub Actions 中的命令一致，会自动包含新增的测试文件）：
 
 ```sh
-node --test docs/account.test.cjs docs/meal-query.test.cjs docs/personal.test.cjs
+node --test docs/*.test.cjs
 ```
 
 ## 运行浏览器测试
