@@ -269,3 +269,57 @@ test('营养缺口同分时按蛋白质密度排序，并给出本餐建议的�
   assert.match(list[0].reason, /热量在本餐建议范围内；可补蛋白质/);
   assert.match(list[2].reason, /热量超出本餐建议/);
 });
+
+/* ---------- 偏好学习（tasteProfile + preference 策略） ---------- */
+const menu = [
+  dish({ id: 1, name: '小炒肉', tastes: ['微辣', '下饭'] }),
+  dish({ id: 2, name: '牛腩粉', tastes: ['清淡', '汤水'] }),
+  dish({ id: 3, name: '鸡胸沙拉', tastes: ['清淡', '少油'] }),
+  dish({ id: 4, name: '麻婆豆腐', tastes: ['中辣', '下饭'] })
+];
+
+test('tasteProfile：点赞 +2、收藏 +1、不感兴趣 -2、近 14 天饮食记录每次 +1', () => {
+  const records = { favorites: [3], feedback: { 2: { mark: 'like', text: '' }, 1: { mark: 'not-interested', text: '' }, 4: { mark: '', text: '好吃' } } };
+  const logs = [
+    { day: '2026-12-14', dishId: 2 },   // 今天
+    { day: '2026-12-01', dishId: 3 },   // 第 14 天（含今天），仍统计
+    { day: '2026-11-30', dishId: 1 },   // 第 15 天，不统计
+    { day: '2026-12-14', dishId: 99 },  // 已删除的菜，不统计
+    { day: '2026-12-14' }               // 手动记录，没有菜品 ID
+  ];
+  const p = MealQuery.tasteProfile(menu, records, logs, '2026-12-14');
+  // 清淡 = 点赞 2 + 收藏 1 + 记录 1 + 记录 1；汤水 = 点赞 2 + 记录 1；少油 = 收藏 1 + 记录 1；下饭、微辣 = 不感兴趣 -2
+  assert.deepEqual(p.tastes, { 清淡: 5, 汤水: 3, 少油: 2, 微辣: -2, 下饭: -2 });
+  assert.deepEqual(p.disliked, [1]);
+  assert.deepEqual(MealQuery.tasteProfile(menu, { favorites: [], feedback: {} }), { tastes: {}, disliked: [] }); // 冷启动
+  assert.deepEqual(MealQuery.tasteProfile(menu, null, [{ day: '2020-01-01', dishId: 2 }]).tastes, { 清淡: 1, 汤水: 1 }); // 不传日期时统计全部记录
+  // 正负相抵为 0 的口味不保留
+  assert.deepEqual(MealQuery.tasteProfile(menu, { favorites: [], feedback: { 1: { mark: 'like' }, 4: { mark: 'not-interested' } } }).tastes, { 微辣: 2, 中辣: -2 });
+});
+
+test('preference 策略：冷启动为 0，分数在 ±0.9 之间，不感兴趣再扣 1 分', () => {
+  const s = MealQuery.strategies.preference;
+  const { RULES } = MealQuery;
+  assert.equal(s(menu[1], {}), 0);
+  assert.equal(s(menu[1], { profile: { tastes: {}, disliked: [] } }), 0);
+  const profile = { tastes: { 清淡: 4 }, disliked: [] };
+  assert.equal(s(menu[1], { profile }), 4 / (4 + RULES.PREFERENCE_SOFTNESS) * RULES.PREFERENCE_MAX); // 0.45
+  const strong = { tastes: { 清淡: 1000, 汤水: 1000 }, disliked: [] };
+  assert.ok(s(menu[1], { profile: strong }) < RULES.PREFERENCE_MAX);
+  assert.ok(s(menu[1], { profile: { tastes: { 清淡: -1000 }, disliked: [] } }) > -RULES.PREFERENCE_MAX);
+  assert.equal(s(menu[0], { profile: { tastes: {}, disliked: [1] } }), -RULES.NOT_INTERESTED_PENALTY);
+});
+
+test('偏好学习不会压过当前明确选择的口味，不感兴趣的菜排到最后', () => {
+  const records = { favorites: [], feedback: { 2: { mark: 'like', text: '' }, 3: { mark: 'like', text: '' }, 1: { mark: 'not-interested', text: '' } } };
+  const profile = MealQuery.tasteProfile(menu, records);
+  // 没有选择口味时，按近期偏好：清淡的 2、3 在前，不感兴趣的 1 最后
+  let list = MealQuery.rank(menu, ['taste', 'preference'], { tastes: [], profile });
+  assert.deepEqual(list.map((d) => d.id), [2, 3, 4, 1]);
+  assert.match(list[0].reason, /符合近期偏好：清淡、汤水/);
+  assert.match(list[3].reason, /已标记不感兴趣，排序靠后$/);
+  // 当前选择「下饭」时，命中口味的 4 排第一，偏好再强也不超过一个口味命中
+  list = MealQuery.rank(menu, ['taste', 'preference'], { tastes: ['下饭'], profile });
+  assert.equal(list[0].id, 4);
+  assert.doesNotMatch(list[0].reason, /近期偏好/); // 下饭的权重为负，不显示偏好理由
+});

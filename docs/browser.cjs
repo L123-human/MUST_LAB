@@ -338,9 +338,10 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/docs';
     await page.getByRole('button', { name: '点赞', exact: true }).click();
     await recommendationPage.waitForFunction(() => document.querySelector('.item')?.textContent.includes('ID:1｜'));
     await visit('home');
-    // 健康主题下营养分同分时按蛋白质密度排序（CR-01 后续修正），牛油果鸡胸沙拉（ID 10）排在农家小炒肉（ID 1）之前。
-    assert.equal(await firstRecommendation.getAttribute('href'), '#dish/10');
-    assert.doesNotMatch(await firstRecommendation.locator('.reason').textContent(), /你已点赞/);
+    // 首页启用偏好学习后，已点赞的清汤牛腩粉（ID 13，清淡、汤水、高蛋白）凭近期偏好排在第一；
+    // 营养分相同的牛油果鸡胸沙拉（ID 10）与农家小炒肉（ID 1）偏好分较低。
+    assert.equal(await firstRecommendation.getAttribute('href'), '#dish/13');
+    assert.match(await firstRecommendation.locator('.reason').textContent(), /符合近期偏好：清淡、汤水/);
     await visit('dish/13');
     await recommendationPage.evaluate(async () => { const menu = await MenuApi.read(); menu.dishes[0].available = false; menu.dishes[1].verified = false; MenuApi.read = async () => menu; return runRecommend(); });
     assert.match(await recommendationPage.locator('.item').first().textContent(), /ID:3｜/);

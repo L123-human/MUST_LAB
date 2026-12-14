@@ -27,7 +27,16 @@ const MealQuery = (() => {
     PROTEIN_GAP_MIN: 20,      // 营养缺口：今日蛋白质还差 20g 及以上才算有缺口
     HIGH_PROTEIN_DISH: 25,    // 营养缺口：蛋白质 25g 及以上算高蛋白菜
     MEAL_TASTE_WEIGHT: 20,    // 配餐：每命中一个偏好口味加 20 分
-    MEALS_PER_DAY: 3          // 营养缺口：一餐的热量建议为每日目标的 1/3
+    MEALS_PER_DAY: 3,         // 营养缺口：一餐的热量建议为每日目标的 1/3
+    // 偏好学习：从点赞、收藏、不感兴趣和近期饮食记录中统计口味标签的权重
+    LIKE_WEIGHT: 2,           // 点赞：该菜每个口味标签 +2
+    FAVORITE_WEIGHT: 1,       // 收藏：每个口味标签 +1
+    NOT_INTERESTED_WEIGHT: -2, // 不感兴趣：每个口味标签 -2
+    LOG_WEIGHT: 1,            // 饮食记录：每记录一次，该菜每个口味标签 +1
+    LOG_DAYS: 14,             // 只统计最近 14 天的饮食记录
+    PREFERENCE_MAX: 0.9,      // 偏好分在 ±0.9 之间，始终小于命中一个当前口味（1 分），当前明确选择优先
+    PREFERENCE_SOFTNESS: 4,   // 偏好分 = 权重和 / (|权重和| + 4) × 0.9，权重越大越接近上限
+    NOT_INTERESTED_PENALTY: 1 // 标记不感兴趣的菜再扣 1 分，相当于少命中一个口味
   };
   const excludeList = () => (typeof EXCLUDES !== "undefined" ? EXCLUDES : DEFAULT_EXCLUDES);
 
@@ -196,7 +205,45 @@ const MealQuery = (() => {
   const fillsProteinGap = (dish, remaining) =>
     Number.isFinite(remaining.protein) && remaining.protein >= RULES.PROTEIN_GAP_MIN && dish.protein >= RULES.HIGH_PROTEIN_DISH;
 
-  // ctx: { tastes: [偏好口味], remaining: { kcal, protein } 今日剩余额度, goal: 每日热量目标（可选） }
+  // 偏好学习（基于内容的推荐）：根据用户对具体菜品的行为，统计各口味标签的权重。
+  // records：收藏与反馈；logs：饮食记录 [{ day: "YYYY-MM-DD", dishId }]；today：今天的日期字符串，用于只取近期记录。
+  // 返回 { tastes: { 口味: 权重 }, disliked: [不感兴趣的菜品 ID] }，没有任何行为时 tastes 为空（冷启动，不影响排序）。
+  function tasteProfile(dishes, records, logs = [], today = null) {
+    const byId = new Map(dishes.map((d) => [d.id, d]));
+    const tastes = {};
+    const disliked = [];
+    const add = (id, weight) => {
+      const dish = byId.get(Number(id));
+      if (!dish) return; // 已删除的菜不参与统计
+      for (const t of dish.tastes || []) tastes[t] = (tastes[t] || 0) + weight;
+    };
+    const feedback = (records && records.feedback) || {};
+    for (const [id, item] of Object.entries(feedback)) {
+      if (item.mark === "like") add(id, RULES.LIKE_WEIGHT);
+      if (item.mark === "not-interested") { add(id, RULES.NOT_INTERESTED_WEIGHT); disliked.push(Number(id)); }
+    }
+    for (const id of (records && records.favorites) || []) add(id, RULES.FAVORITE_WEIGHT);
+    const since = today ? daysBefore(today, RULES.LOG_DAYS - 1) : null;
+    for (const log of logs || []) {
+      if (since && !(typeof log.day === "string" && log.day >= since && log.day <= today)) continue;
+      add(log.dishId, RULES.LOG_WEIGHT);
+    }
+    for (const t of Object.keys(tastes)) if (tastes[t] === 0) delete tastes[t];
+    return { tastes, disliked };
+  }
+  function daysBefore(day, n) {
+    const [y, m, d] = day.split("-").map(Number);
+    const date = new Date(y, m - 1, d - n);
+    return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+  }
+  const profileSum = (dish, profile) => (dish.tastes || []).reduce((n, t) => n + (profile.tastes[t] || 0), 0);
+  // 近期偏好中权重为正、且这道菜具备的口味，按权重从高到低取前两个，用于推荐理由
+  const likedTastes = (dish, profile) => (dish.tastes || [])
+    .filter((t) => (profile.tastes[t] || 0) > 0)
+    .sort((a, b) => profile.tastes[b] - profile.tastes[a])
+    .slice(0, 2);
+
+  // ctx: { tastes: [偏好口味], remaining: { kcal, protein } 今日剩余额度, goal: 每日热量目标（可选）, profile: tasteProfile 的结果（可选） }
   const strategies = {
     // 口味匹配：命中几个偏好口味就得几分
     taste: (dish, ctx) => (ctx.tastes || []).filter((t) => dish.tastes.includes(t)).length,
@@ -214,6 +261,15 @@ const MealQuery = (() => {
       const cap = mealKcalCap(ctx);
       if (cap !== null && Number.isFinite(dish.kcal)) s += dish.kcal <= cap ? 1 : -1;
       if (fillsProteinGap(dish, r)) s += 1;
+      return s;
+    },
+    // 近期偏好：按学习到的口味权重加减分，范围限制在 ±0.9；标记不感兴趣的菜再扣 1 分
+    preference: (dish, ctx) => {
+      const p = ctx.profile;
+      if (!p || !p.tastes) return 0;
+      const sum = profileSum(dish, p);
+      let s = sum === 0 ? 0 : sum / (Math.abs(sum) + RULES.PREFERENCE_SOFTNESS) * RULES.PREFERENCE_MAX;
+      if ((p.disliked || []).includes(dish.id)) s -= RULES.NOT_INTERESTED_PENALTY;
       return s;
     }
   };
@@ -248,6 +304,12 @@ const MealQuery = (() => {
       }
       if (fillsProteinGap(dish, ctx.remaining)) reason += "；可补蛋白质";
     }
+    const learned = names.includes("preference") && ctx.profile && ctx.profile.tastes;
+    if (learned && (ctx.profile.disliked || []).includes(dish.id)) return reason + "；已标记不感兴趣，排序靠后";
+    if (learned) {
+      const liked = likedTastes(dish, ctx.profile);
+      if (liked.length && parts.preference > 0) reason += "；符合近期偏好：" + liked.join("、");
+    }
     if (feedbackRank === 1) reason += "；你已点赞，同分时优先";
     if (feedbackRank === -1) reason += "；你标记了不感兴趣，同分时靠后";
     return reason;
@@ -278,7 +340,7 @@ const MealQuery = (() => {
     return score(dish, strategiesFor(parsed), { tastes: parsed.tastes }, { taste: RULES.MEAL_TASTE_WEIGHT }).total;
   }
 
-  return { RULES, parse, withPreferences, filter, strategies, score, rank, strategiesFor, mealScore, ingredientsComplete, hasExcluded };
+  return { RULES, parse, withPreferences, filter, strategies, score, rank, strategiesFor, mealScore, ingredientsComplete, hasExcluded, tasteProfile };
 })();
 
 /* 兼容旧函数名：已有页面和测试继续可用 */
