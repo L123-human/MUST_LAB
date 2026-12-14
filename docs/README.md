@@ -17,7 +17,7 @@
 
 `MenuApi.read()` 为页面提供菜单。静态模式读取演示菜单和当前浏览器保存的修改；共享模式通过 `/api/menu` 读取服务电脑上的菜单。个人偏好、饮食记录和周计划仍保存在各自的浏览器中。
 
-首页如何结合菜单、个人偏好和当天营养记录生成推荐，见[架构说明](ARCHITECTURE.md)。`MealQuery.filter` 的判定表、判定树，以及 Account / MealQuery / 五种打分策略的类图见[硬性筛选判定与类结构](DESIGN.md)。独立推荐页在 [`../recommend/`](../recommend/)，可勾选策略并查看每道菜的 `parts` 得分。
+首页如何结合菜单、个人偏好和当天营养记录生成推荐，见[架构说明](ARCHITECTURE.md)。`MealQuery.filter` 的判定表、判定树，以及 Account / MealQuery / 六种打分策略的类图见[硬性筛选判定与类结构](DESIGN.md)。独立推荐页在 [`../recommend/`](../recommend/)，可勾选策略并查看每道菜的 `parts` 得分。
 
 ## 运行规则测试
 
