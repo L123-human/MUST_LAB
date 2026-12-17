@@ -15,6 +15,7 @@
         .strategies label { cursor:pointer; }
         .hint { color:#666; font-size:0.85em; margin:6px 0 0; }
         .known-tastes { color:#666; font-size:0.85em; margin-left:8px; }
+        .compare { border:1px solid #ccc; padding:12px; margin-top:12px; border-radius:6px; font-size:0.9em; line-height:1.6; }
         button { padding:6px 12px; cursor:pointer; margin:0 4px; }
     </style>
 </head>
@@ -79,6 +80,21 @@ function remainingContext() {
     if (kcalRaw !== "") remaining.kcal = Number(kcalRaw);
     if (proteinRaw !== "") remaining.protein = Number(proteinRaw);
     return Object.keys(remaining).length ? { remaining } : {};
+}
+const COMPARE_SETUPS = [
+    ["仅口味", ["taste"]],
+    ["仅营养缺口", ["nutrition_gap"]],
+    ["六种策略", ["taste", "low_fat", "high_protein", "low_carb", "nutrition_gap", "preference"]]
+];
+function comparisonLines(top, candidates, prefs, records, ctx, menuDishes) {
+    const rankCtx = { ...ctx, tastes: prefs.preferredTastes || [] };
+    if (!rankCtx.profile) rankCtx.profile = MealQuery.tasteProfile(menuDishes, records);
+    return COMPARE_SETUPS.map(([label, names]) => {
+        const ranked = MealQuery.rank(candidates, names, rankCtx, records);
+        const mine = ranked.find(dish => dish.id === top.id);
+        const first = ranked[0];
+        return label + "：得分 " + (mine ? mine.score.toFixed(2) : "—") + "，第一名 " + (first ? first.name : "—");
+    });
 }
 function formatParts(parts) {
     if (!parts || !Object.keys(parts).length) return "";
@@ -180,6 +196,16 @@ async function runRecommend(){
         `;
         outDom.appendChild(div);
     });
+
+    const candidates = MealQuery.filter(dishes, prefs).list;
+    const compare = document.createElement("div");
+    compare.className = "compare";
+    compare.textContent = "策略对比 · " + res.list[0].name;
+    for (const line of comparisonLines(res.list[0], candidates, prefs, records, ctx, menu.dishes)) {
+        compare.appendChild(document.createElement("br"));
+        compare.appendChild(document.createTextNode(line));
+    }
+    outDom.appendChild(compare);
 
     if(res.rejectReasons.length>0){
         const logDiv = document.createElement("div");
