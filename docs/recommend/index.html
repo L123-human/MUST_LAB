@@ -94,7 +94,8 @@ async function runRecommend(){
     const tasteRaw = document.getElementById("inpTaste").value;
 
     const excludeIngredients = excludeRaw.split(",").map(s=>s.trim()).filter(s=>s);
-    const preferredTastes = tasteRaw.split(",").map(s=>s.trim()).filter(s=>s);
+    const tasteWords = tasteRaw.split(",").map(s=>s.trim()).filter(s=>s);
+    const preferredTastes = MealQuery.mapTastes(tasteWords).tastes;
 
     const prefs = {
         maxBudget: budget,
