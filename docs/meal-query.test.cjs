@@ -70,6 +70,22 @@ test('口味别名在打分前映射到已有标签：下饭菜命中下饭，�
   });
 });
 
+test('推荐页：下饭菜经 mapTastes 作为 preferredTastes，带下饭的菜排在前面', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const context = vm.createContext({ MealQuery });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, 'menu.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, 'recommendation.js'), 'utf8'), context);
+  const menu = await vm.runInContext('MenuApi.read()', context);
+  // 醋溜土豆丝编号更小且不含下饭；烧鸭饭含下饭。口味未命中时前者会排前。
+  const dishes = menu.dishes.filter((d) => context.activeStall(d.stall, menu.stalls) && (d.id === 3 || d.id === 4));
+  const preferredTastes = MealQuery.mapTastes(['下饭菜']).tastes;
+  const { list } = context.getRecommendation(dishes, { preferredTastes }, null, { strategies: ['taste'] });
+  assert.ok(list[0].tastes.includes('下饭'));
+  assert.ok(list.findIndex((d) => !d.tastes.includes('下饭')) > 0);
+});
+
 test('low_fat / high_protein / low_carb：按公式计分，脂肪 ≥ 30g 不加分', () => {
   const s = MealQuery.strategies;
   assert.equal(s.low_fat(dish({ fat: 10 })), 40);
