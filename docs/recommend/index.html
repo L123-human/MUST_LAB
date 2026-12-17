@@ -14,6 +14,7 @@
         .strategies { display:flex; flex-wrap:wrap; gap:8px 18px; margin:8px 0 12px; }
         .strategies label { cursor:pointer; }
         .hint { color:#666; font-size:0.85em; margin:6px 0 0; }
+        .known-tastes { color:#666; font-size:0.85em; margin-left:8px; }
         button { padding:6px 12px; cursor:pointer; margin:0 4px; }
     </style>
 </head>
@@ -28,7 +29,9 @@
         <h4>用户偏好设置</h4>
         <div>预算上限(留空=不限)：<input type="number" id="inpBudget" placeholder="例如30"></div>
         <div style="margin:6px 0;">排除食材(逗号分隔)：<input type="text" id="inpExclude" placeholder="香菜,花生"></div>
-        <div>偏好口味(逗号分隔)：<input type="text" id="inpTaste" placeholder="清淡,高蛋白"></div>
+        <div>偏好口味(逗号分隔)：<input type="text" id="inpTaste" placeholder="清淡,高蛋白"> <span id="knownTastes" class="known-tastes"></span>
+            <p id="tasteUnknown" class="hint" hidden></p>
+        </div>
         <h4>打分策略</h4>
         <p class="hint">勾选的策略作为 <code>getRecommendation(..., { strategies })</code> 的第 4 个参数。未勾选时默认只用口味匹配。</p>
         <div class="strategies">
@@ -85,8 +88,25 @@ function formatParts(parts) {
         return label + " " + (Number.isInteger(num) ? num : num.toFixed(2));
     }).join("、");
 }
+function knownTasteTags() {
+    const tags = [];
+    for (const pref of MealQuery.PREF_ALIASES) {
+        if (pref.taste && !tags.includes(pref.taste)) tags.push(pref.taste);
+    }
+    return tags;
+}
+function syncTasteHint() {
+    const words = document.getElementById("inpTaste").value.split(",").map(s=>s.trim()).filter(s=>s);
+    const unknown = MealQuery.mapTastes(words).unknown;
+    const el = document.getElementById("tasteUnknown");
+    el.hidden = unknown.length === 0;
+    el.textContent = unknown.length ? "未识别，口味分为 0" : "";
+}
+document.getElementById("knownTastes").textContent = "已知口味：" + knownTasteTags().join("、");
+document.getElementById("inpTaste").addEventListener("input", syncTasteHint);
 let recommendationRequest = 0;
 async function runRecommend(){
+    syncTasteHint();
     const request = ++recommendationRequest;
     const account = Account.current();
     const budget = document.getElementById("inpBudget").value;
