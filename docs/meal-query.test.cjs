@@ -60,6 +60,16 @@ test('taste：命中几个偏好口味得几分；没有偏好得 0 分', () => 
   assert.equal(MealQuery.strategies.taste(d, {}), 0);
 });
 
+test('口味别名在打分前映射到已有标签：下饭菜命中下饭，已有同义词命中，未知词不命中', () => {
+  const taste = (words, tags) => MealQuery.score(dish({ tastes: tags }), ['taste'], { tastes: words }).parts.taste;
+  assert.equal(taste(['下饭菜'], ['下饭']), 1);
+  assert.equal(taste(['喝汤'], ['汤水']), 1);
+  assert.equal(taste(['火星口味'], ['清淡', '下饭', '汤水', '高蛋白']), 0);
+  assert.deepEqual(MealQuery.mapTastes(['下饭菜', '喝汤', '火星口味']), {
+    tastes: ['下饭', '汤水'], unknown: ['火星口味']
+  });
+});
+
 test('low_fat / high_protein / low_carb：按公式计分，脂肪 ≥ 30g 不加分', () => {
   const s = MealQuery.strategies;
   assert.equal(s.low_fat(dish({ fat: 10 })), 40);

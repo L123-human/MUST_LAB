@@ -14,7 +14,7 @@ const MealQuery = (() => {
     { keys: ["清淡"], sort: "taste", label: "清淡", taste: "清淡" },
     { keys: ["素食", "素菜", "吃素"], sort: "taste", label: "素食", taste: "素食" },
     { keys: ["汤水", "喝汤"], sort: "taste", label: "汤水", taste: "汤水" },
-    { keys: ["下饭"], sort: "taste", label: "下饭", taste: "下饭" },
+    { keys: ["下饭", "下饭菜"], sort: "taste", label: "下饭", taste: "下饭" },
     { keys: ["微辣", "少辣"], sort: "taste", label: "微辣", taste: "微辣" }
   ];
   const DEFAULT_EXCLUDES = ["香菜", "葱", "蒜", "花生", "鸡蛋", "牛肉", "猪肉", "虾"];
@@ -243,6 +243,35 @@ const MealQuery = (() => {
     .sort((a, b) => profile.tastes[b] - profile.tastes[a])
     .slice(0, 2);
 
+  // 把 PREF_ALIASES 中的别名换成对应菜品标签。mapTastes 把表外的词放入 unknown，不参与匹配。
+  function resolveTasteWord(word) {
+    const alias = PREF_ALIASES.find((p) => p.keys.includes(word));
+    return alias && alias.taste ? alias.taste : null;
+  }
+  function mapTastes(words) {
+    const tastes = [];
+    const unknown = [];
+    for (const word of words || []) {
+      const tag = resolveTasteWord(word);
+      if (tag) {
+        if (!tastes.includes(tag)) tastes.push(tag);
+      } else unknown.push(word);
+    }
+    return { tastes, unknown };
+  }
+  function applyTasteAliases(ctx) {
+    if (!ctx || !Array.isArray(ctx.tastes)) return ctx || {};
+    const tastes = [];
+    let changed = false;
+    for (const word of ctx.tastes) {
+      const tag = resolveTasteWord(word);
+      const resolved = tag == null ? word : tag;
+      if (resolved !== word || tastes.includes(resolved)) changed = true;
+      if (!tastes.includes(resolved)) tastes.push(resolved);
+    }
+    return changed ? { ...ctx, tastes } : ctx;
+  }
+
   // ctx: { tastes: [偏好口味], remaining: { kcal, protein } 今日剩余额度, goal: 每日热量目标（可选）, profile: tasteProfile 的结果（可选） }
   const strategies = {
     // 口味匹配：命中几个偏好口味就得几分
@@ -276,6 +305,7 @@ const MealQuery = (() => {
 
   // 按选定策略算出每项得分和总分。weights 可放大某个策略，默认 1。
   function score(dish, names, ctx = {}, weights = {}) {
+    ctx = applyTasteAliases(ctx);
     const parts = {};
     let total = 0;
     for (const name of names) {
@@ -318,6 +348,7 @@ const MealQuery = (() => {
   // 排序：总分高的在前；同分时按点赞 > 无标记 > 不感兴趣；使用营养缺口策略时再按蛋白质密度；最后按 ID。
   // records 为收藏与反馈记录，可省略。
   function rank(dishes, names = ["taste"], ctx = {}, records = null, weights = {}) {
+    ctx = applyTasteAliases(ctx);
     return dishes.map((dish) => {
       const { total, parts } = score(dish, names, ctx, weights);
       const feedbackRank = records && typeof PersonalRecords !== "undefined" ? PersonalRecords.tier(records, dish.id) : 0;
@@ -340,7 +371,7 @@ const MealQuery = (() => {
     return score(dish, strategiesFor(parsed), { tastes: parsed.tastes }, { taste: RULES.MEAL_TASTE_WEIGHT }).total;
   }
 
-  return { RULES, parse, withPreferences, filter, strategies, score, rank, strategiesFor, mealScore, ingredientsComplete, hasExcluded, tasteProfile };
+  return { RULES, PREF_ALIASES, parse, withPreferences, filter, strategies, score, rank, strategiesFor, mealScore, ingredientsComplete, hasExcluded, tasteProfile, mapTastes };
 })();
 
 /* 兼容旧函数名：已有页面和测试继续可用 */
